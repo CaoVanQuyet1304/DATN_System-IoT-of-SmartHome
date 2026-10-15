@@ -1,0 +1,8 @@
+node_modules/
+package-lock.json
+frontend/dist/
+frontend/node_modules
+.env
+wokwi/*/build/
+User_guide/
+backend/__tests__

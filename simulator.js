@@ -1,0 +1,373 @@
+const mqtt = require("mqtt");
+const env = require("./backend/config/env");
+
+const topicRoot = env.mqtt.topicRoot;
+
+const profiles = [
+  {
+    deviceCode: "MULTI-01",
+    name: "Trung tâm phòng khách",
+    deviceType: "sensor_node",
+    description: "Trung tâm cảm biến chính cho phòng khách.",
+    imageUrl: "https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=300",
+    components: ["ESP32", "DHT22", "BH1750", "PIR"],
+    sensors: { temperature: { base: 60, var: 2 }, humidity: { base: 65, var: 10 }, lux: { base: 400, var: 100 }, motion: { base: 0, var: 1, type: 'binary' } }
+  },
+  {
+    deviceCode: "MULTI-02",
+    name: "Cảm biến phòng ngủ",
+    deviceType: "sensor_node",
+    description: "Giám sát môi trường phòng ngủ chính.",
+    imageUrl: "https://images.unsplash.com/photo-1540518614846-7eded433c457?auto=format&fit=crop&w=300",
+    components: ["ESP32", "DHT11", "MQ-135"],
+    sensors: { temperature: { base: 24, var: 1 }, humidity: { base: 55, var: 5 }, co2: { base: 450, var: 50 } }
+  },
+  {
+    deviceCode: "SENSOR-01",
+    name: "Cảm biến phòng khách",
+    deviceType: "sensor_node",
+    description: "Cảm biến nhiệt độ, độ ẩm, ánh sáng cho phòng khách.",
+    imageUrl: "https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=300",
+    components: ["DHT22", "BH1750"],
+    sensors: { temperature: { base: 28, var: 2 }, humidity: { base: 60, var: 10 }, lux: { base: 300, var: 100 } }
+  },
+  {
+    deviceCode: "SENSOR-02",
+    name: "Cảm biến phòng ngủ",
+    deviceType: "sensor_node",
+    description: "Cảm biến nhiệt độ, độ ẩm, CO2 cho phòng ngủ.",
+    imageUrl: "https://images.unsplash.com/photo-1540518614846-7eded433c457?auto=format&fit=crop&w=300",
+    components: ["DHT11", "MQ-135"],
+    sensors: { temperature: { base: 24, var: 1 }, humidity: { base: 55, var: 5 }, co2: { base: 450, var: 50 } }
+  },
+  {
+    deviceCode: "SENSOR-03",
+    name: "Cảm biến nhà bếp",
+    deviceType: "sensor_node",
+    description: "Cảm biến khói, gas, nhiệt độ cho nhà bếp.",
+    imageUrl: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=300",
+    components: ["DHT22", "MQ-2", "MQ-7"],
+    sensors: { temperature: { base: 30, var: 3 }, smoke: { base: 10, var: 5 }, gas: { base: 5, var: 2 } }
+  },
+  {
+    deviceCode: "AIR-01",
+    name: "Chất lượng không khí bếp",
+    deviceType: "sensor_node",
+    description: "Giám sát rò rỉ khí gas và khói trong khu vực bếp.",
+    imageUrl: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=300",
+    components: ["Arduino Nano", "MQ-2", "MQ-7"],
+    sensors: { smoke: { base: 20, var: 5 }, gas: { base: 15, var: 3 }, co: { base: 5, var: 2 } }
+  },
+  {
+    deviceCode: "WEATHER-01",
+    name: "Trạm thời tiết ngoài trời",
+    deviceType: "sensor_node",
+    description: "Trạm giám sát thời tiết bên ngoài.",
+    imageUrl: "https://images.unsplash.com/photo-1504386106331-3e4e71712b38?auto=format&fit=crop&w=300",
+    components: ["ESP8266", "BME280", "UV Sensor"],
+    sensors: { temperature: { base: 30, var: 5 }, pressure: { base: 1013, var: 10 }, uv_index: { base: 5, var: 3 } }
+  },
+  {
+    deviceCode: "SOIL-01",
+    name: "Giám sát vườn",
+    deviceType: "sensor_node",
+    description: "Giám sát độ ẩm đất và ánh sáng môi trường trong vườn.",
+    imageUrl: "https://images.unsplash.com/photo-1585336139118-ef6a67f08b79?auto=format&fit=crop&w=300",
+    components: ["ESP32", "Soil Moisture Sensor", "LDR"],
+    sensors: { soil_moisture: { base: 40, var: 15 }, lux: { base: 2000, var: 1000 } }
+  },
+  {
+    deviceCode: "ENERGY-01",
+    name: "Đồng hồ điện chính",
+    deviceType: "sensor_node",
+    description: "Theo dõi tổng mức tiêu thụ điện của hộ gia đình.",
+    imageUrl: "https://images.unsplash.com/photo-1473341304170-971dccb5ac1e?auto=format&fit=crop&w=300",
+    components: ["PZEM-004T", "ESP32"],
+    sensors: { voltage: { base: 220, var: 5 }, current: { base: 2.5, var: 1.5 }, power: { base: 550, var: 300 } }
+  },
+  {
+    deviceCode: "TANK-01",
+    name: "Mực nước bồn",
+    deviceType: "sensor_node",
+    description: "Cảm biến siêu âm giám sát mực nước trong bồn.",
+    imageUrl: "https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&w=300",
+    components: ["HC-SR04", "Wemos D1 Mini"],
+    sensors: { water_level: { base: 75, var: 10 } }
+  },
+  {
+    deviceCode: "HVAC-01",
+    name: "Điều hòa thông minh",
+    deviceType: "hybrid",
+    description: "Điều hòa vừa đọc nhiệt độ phòng, vừa điều khiển được qua hệ thống.",
+    imageUrl: "https://images.unsplash.com/photo-1585336139118-ef6a67f08b79?auto=format&fit=crop&w=300",
+    components: ["ESP32", "DHT22", "IR Transmitter", "Temperature Sensor"],
+    sensors: { temperature: { base: 25, var: 3 }, humidity: { base: 60, var: 8 } },
+    state: { target_temp: 24, mode: "cool", fan_speed: 2 }
+  },
+  {
+    deviceCode: "LIGHT-01",
+    name: "Đèn bàn thông minh",
+    deviceType: "actuator",
+    description: "Đèn bàn LED điều chỉnh độ sáng.",
+    imageUrl: "https://images.unsplash.com/photo-1534073828943-f801091bb18c?auto=format&fit=crop&w=300",
+    components: ["ESP8266", "PWM Dimmer"],
+    state: { brightness: 0, status: "off" }
+  },
+  {
+    deviceCode: "FAN-01",
+    name: "Quạt thông gió",
+    deviceType: "actuator",
+    description: "Quạt hút cho phòng tắm và bếp.",
+    imageUrl: "https://images.unsplash.com/photo-1591114251739-e932789f928a?auto=format&fit=crop&w=300",
+    components: ["Relay Module", "ESP8266"],
+    state: { speed: 0, status: "off" }
+  },
+  {
+    deviceCode: "LOCK-01",
+    name: "Khóa cửa thông minh",
+    deviceType: "actuator",
+    description: "Khóa điện tử cửa ra vào chính.",
+    imageUrl: "https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=300",
+    components: ["Solenoid Lock", "ESP32", "RFID"],
+    state: { locked: true }
+  },
+  {
+    deviceCode: "IR-01",
+    name: "Điều khiển máy lạnh",
+    deviceType: "actuator",
+    description: "Remote hồng ngoại đa năng cho máy điều hòa.",
+    imageUrl: "https://images.unsplash.com/photo-1585336139118-ef6a67f08b79?auto=format&fit=crop&w=300",
+    components: ["IR Transmitter", "ESP8266"],
+    state: { target_temp: 24, mode: "cool" }
+  },
+  {
+    deviceCode: "GATE-01",
+    name: "Cửa gara",
+    deviceType: "actuator",
+    description: "Bộ điều khiển cửa gara tự động.",
+    imageUrl: "https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&w=300",
+    components: ["Relay", "ESP32", "Limit Switches"],
+    state: { position: "closed" }
+  },
+  {
+    deviceCode: "PUMP-01",
+    name: "Máy bơm vườn",
+    deviceType: "actuator",
+    description: "Máy bơm tưới tiêu cho vườn.",
+    imageUrl: "https://images.unsplash.com/photo-1585336139118-ef6a67f08b79?auto=format&fit=crop&w=300",
+    components: ["High Power Relay", "ESP32"],
+    state: { status: "off" }
+  },
+  {
+    deviceCode: "SOUND-01",
+    name: "Còi báo động thông minh",
+    deviceType: "actuator",
+    description: "Còi báo động an ninh độ ồn cao.",
+    imageUrl: "https://images.unsplash.com/photo-1473341304170-971dccb5ac1e?auto=format&fit=crop&w=300",
+    components: ["Siren", "ESP32", "MOSFET"],
+    state: { status: "off", volume: 100 }
+  },
+  {
+    deviceCode: "BLIND-01",
+    name: "Rèm cửa thông minh",
+    deviceType: "actuator",
+    description: "Rèm cửa sổ tự động cho phòng khách.",
+    imageUrl: "https://images.unsplash.com/photo-1534073828943-f801091bb18c?auto=format&fit=crop&w=300",
+    components: ["Stepper Motor", "ESP32", "A4988 Driver"],
+    state: { position: 0 }
+  }
+];
+
+const clients = [];
+
+function buildSensorUnit(sensorType) {
+  const t = String(sensorType).toLowerCase();
+  if (t.includes("temp")) return "°C";
+  if (t.includes("humidity")) return "%";
+  if (t.includes("pressure")) return "kPa";
+  if (t.includes("lux") || t.includes("light")) return "lux";
+  if (t.includes("co2")) return "ppm";
+  if (t.includes("smoke") || t.includes("gas")) return "ppm";
+  if (t.includes("volume")) return "%";
+  return null;
+}
+
+function buildControlUnit(controlKey) {
+  const k = String(controlKey).toLowerCase();
+  if (k.includes("brightness")) return "%";
+  if (k.includes("speed")) return "RPM";
+  if (k.includes("volume")) return "%";
+  if (k.includes("position") || k.includes("level")) return "%";
+  return null;
+}
+
+function buildMetadata(profile) {
+  const sensors = {};
+  if (profile.sensors && typeof profile.sensors === "object") {
+    for (const [key, cfg] of Object.entries(profile.sensors)) {
+      const base = Number(cfg.base);
+      const varr = Number(cfg.var);
+      const isBinary = cfg.type === "binary";
+      sensors[key] = {
+        sensorType: key,
+        unit: buildSensorUnit(key),
+        min: isBinary ? 0 : Math.max(0, base - varr),
+        max: isBinary ? 1 : base + varr,
+        precision: isBinary ? 0 : 2
+      };
+    }
+  }
+
+  const control_capabilities = [];
+  if (profile.state && typeof profile.state === "object") {
+    for (const [key, val] of Object.entries(profile.state)) {
+      if (typeof val === "number") {
+        control_capabilities.push({
+          sensorType: key,
+          label: key,
+          unit: buildControlUnit(key),
+          min: 0,
+          max: 100,
+          precision: 0,
+          step: 1,
+          valueField: key,
+          widget: "slider",
+          actions: ["set_value"]
+        });
+      } else if (typeof val === "boolean") {
+        control_capabilities.push({
+          sensorType: key,
+          label: key,
+          unit: null,
+          min: 0,
+          max: 1,
+          precision: 0,
+          step: 1,
+          valueField: key,
+          widget: "slider",
+          actions: ["set_value"]
+        });
+      }
+    }
+  }
+
+  return {
+    sensors,
+    control_capabilities
+  };
+}
+
+function randomize(base, variance, type) {
+  if (type === 'binary') {
+    return Math.random() > 0.8 ? 1 : 0;
+  }
+  return Number((base + (Math.random() * variance * 2 - variance)).toFixed(2));
+}
+
+function createDeviceClient(profile) {
+  const metadata = buildMetadata(profile);
+  const client = mqtt.connect(env.mqtt.brokerUrl, {
+    clientId: `sim-${profile.deviceCode}`,
+    username: env.mqtt.username || undefined,
+    password: env.mqtt.password || undefined,
+    reconnectPeriod: 5000,
+    will: {
+      topic: `${topicRoot}/devices/${profile.deviceCode}/status`,
+      payload: JSON.stringify({
+        status: "offline",
+        deviceType: profile.deviceType,
+        components: metadata,
+        timestamp: new Date().toISOString()
+      }),
+      qos: 1,
+      retain: true
+    }
+  });
+
+  client.on("connect", () => {
+    console.log(`[SIM] ${profile.deviceCode} (${profile.deviceType}) connected`);
+    client.subscribe(`${topicRoot}/devices/${profile.deviceCode}/commands`);
+    client.publish(
+      `${topicRoot}/devices/${profile.deviceCode}/status`,
+      JSON.stringify({
+        status: "online",
+        deviceType: profile.deviceType,
+        components: metadata,
+        timestamp: new Date().toISOString()
+      }),
+      { qos: 1, retain: true }
+    );
+  });
+
+  client.on("message", (topic, message) => {
+    try {
+      const payload = JSON.parse(message.toString());
+      console.log(`[SIM] ${profile.deviceCode} nhận lệnh:`, payload.action);
+      
+      if (profile.deviceType === "actuator" || profile.deviceType === "hybrid") {
+        profile.state = { ...profile.state, ...payload.payload };
+      }
+
+      const ackTopic = payload.ackTopic || `${topicRoot}/devices/${profile.deviceCode}/acks`;
+      setTimeout(() => {
+        client.publish(
+          ackTopic,
+          JSON.stringify({
+            commandId: payload.commandId || payload.command_id,
+            command_id: payload.commandId || payload.command_id,
+            action: payload.action,
+            status: "acked",
+            deviceCode: profile.deviceCode,
+            state: profile.state || null,
+            timestamp: new Date().toISOString()
+          }),
+          { qos: 1 }
+        );
+      }, 300);
+    } catch (err) {
+      console.error(`[SIM] Lỗi phân tích lệnh cho ${profile.deviceCode}`);
+    }
+  });
+
+  // Gửi telemetry cho sensor_node VÀ hybrid
+  if (profile.deviceType === "sensor_node" || profile.deviceType === "hybrid") {
+    // Offset ngẫu nhiên ban đầu để tránh tất cả thiết bị gửi cùng lúc
+    const initialDelay = Math.floor(Math.random() * 4000);
+    setTimeout(() => {
+      const sendTelemetry = () => {
+        if (!client.connected) {
+          setTimeout(sendTelemetry, 5000);
+          return;
+        }
+        const telemetry = {
+          deviceCode: profile.deviceCode,
+          timestamp: new Date().toISOString()
+        };
+        for (const [key, config] of Object.entries(profile.sensors)) {
+          telemetry[key] = randomize(config.base, config.var, config.type);
+        }
+        // Hybrid: gửi kèm state hiện tại để server biết thiết bị đang ở chế độ nào
+        if (profile.deviceType === "hybrid" && profile.state) {
+          telemetry._state = profile.state;
+        }
+        client.publish(
+          `${topicRoot}/devices/${profile.deviceCode}/telemetry`,
+          JSON.stringify(telemetry),
+          { qos: 0 }
+        );
+        setTimeout(sendTelemetry, 5000); // recursive setTimeout tránh drift
+      };
+      sendTelemetry();
+    }, initialDelay);
+  }
+
+  clients.push(client);
+}
+
+profiles.forEach(createDeviceClient);
+
+process.on("SIGINT", () => {
+  console.log("\n[SIM] Đang tắt máy giả lập...");
+  clients.forEach(c => c.end());
+  setTimeout(() => process.exit(0), 1000);
+});

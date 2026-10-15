@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "author": "IoT Monitoring System",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp32",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht1",
+      "top": -80,
+      "left": 230,
+      "attrs": { "temperature": "27", "humidity": "60" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": -74,
+      "left": 170,
+      "rotate": 90,
+      "attrs": { "value": "10000" }
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "relay1",
+      "top": 80,
+      "left": 230,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-ssd1306",
+      "id": "oled1",
+      "top": 180,
+      "left": 230,
+      "attrs": { "i2cAddress": "0x3C" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "ledG",
+      "top": 80,
+      "left": 370,
+      "attrs": { "color": "green" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": 86,
+      "left": 328,
+      "rotate": 90,
+      "attrs": { "value": "220" }
+    }
+  ],
+  "connections": [
+    ["esp32:3V3",    "r1:1",        "red",    ["h0"]],
+    ["r1:2",         "dht1:VCC",    "red",    ["h0"]],
+    ["esp32:GND.1",  "dht1:GND",    "black",  ["h0"]],
+    ["esp32:D21",    "dht1:SDA",    "green",  ["h0"]],
+
+    ["esp32:5V",     "relay1:VCC",  "red",    ["h0"]],
+    ["esp32:GND.2",  "relay1:GND",  "black",  ["h0"]],
+    ["esp32:D12",    "relay1:IN",   "yellow", ["h0"]],
+
+    ["esp32:3V3",    "oled1:VCC",   "red",    ["h0"]],
+    ["esp32:GND.3",  "oled1:GND",   "black",  ["h0"]],
+    ["esp32:D22",    "oled1:SDA",   "blue",   ["h0"]],
+    ["esp32:D23",    "oled1:SCL",   "purple", ["h0"]],
+
+    ["esp32:D2",     "r2:1",        "cyan",   ["h0"]],
+    ["r2:2",         "ledG:A",      "cyan",   ["h0"]],
+    ["esp32:GND.4",  "ledG:C",      "black",  ["h0"]]
+  ],
+  "dependencies": {}
+}

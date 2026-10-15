@@ -1,0 +1,382 @@
+﻿BẢNG MÔ TẢ CHI TIẾT CẤU TRÚC CƠ SỞ DỮ LIỆU
+===========================================================================
+Hệ thống giám sát và quản lý thiết bị IoT
+
+Cơ sở dữ liệu: system_monitoring
+Phiên bản MySQL: 8.0.45
+Số bảng: 15 | Tổng số trường: 171
+
+CÁCH ĐỌC CỘT ĐỘ RỘNG / KÍCH THƯỚC
+--------------------------------------------------
+- CHAR/VARCHAR: số ký tự tối đa; kèm số byte tối đa theo charset.
+- Số nguyên: byte, bit, số chữ số và miền giá trị signed/unsigned; không nhầm với độ dài hiển thị.
+- DECIMAL: precision (tổng chữ số), scale (chữ số thập phân) và byte lưu trữ.
+- Ngày/giờ: byte lưu trữ và độ chính xác phần giây.
+- TEXT/BLOB: giới hạn byte; TEXT ghi thêm số ký tự theo charset.
+- JSON: độ dài biến đổi; ghi kèm max_allowed_packet của máy chủ tại thời điểm trích xuất.
+- ENUM/SET: số lựa chọn và byte mã hóa; các giá trị liệt kê ngay trong kiểu dữ liệu.
+
+Số liệu dưới đây được trích xuất tự động từ information_schema của CSDL system_monitoring.
+
+###############################################################################################
+1. BẢNG ALERTS
+Số trường: 17
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | bigint                                 | 8 byte (64 bit); 19 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -9.223.372.036.854.775.808..9.223.372.036.854.775.807 |                                             |                                                  |
+| 2    | device_id                 | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> devices.id (ON DELETE CASCADE); NOT   | Mã thiết bị liên quan                            |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | NULL                                        |                                                  |
+| 3    | alert_type                | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NOT NULL; DEFAULT fire                      | fire, smoke, gas, temperature, humidity, etc.    |
+| 4    | severity                  | enum('info','warning','critical')      | 3 giá trị; 1 byte mã hóa; xem danh sách trong kiểu dữ | NOT NULL; DEFAULT warning                   | Mức độ nghiêm trọng                              |
+|      |                           |                                        | liệu                                                  |                                             |                                                  |
+| 5    | message                   | varchar(255)                           | 255 ký tự; tối đa 1.020 byte (utf8mb4)                | NOT NULL                                    | Nội dung cảnh báo                                |
+| 6    | data_snapshot             | json                                   | biến đổi; max_allowed_packet hiện tại 67.108.864 byte | NULL; DEFAULT NULL                          | Snapshot dữ liệu tại thời điểm cảnh báo          |
+| 7    | telegram_sent             | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 0                         | Đã gửi qua Telegram                              |
+| 8    | email_sent                | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 0                         | Đã gửi qua email                                 |
+| 9    | status                    | enum('new','acknowledged','resolved')  | 3 giá trị; 1 byte mã hóa; xem danh sách trong kiểu dữ | NOT NULL; DEFAULT new                       | Trạng thái xử lý                                 |
+|      |                           |                                        | liệu                                                  |                                             |                                                  |
+| 10   | acknowledged_at           | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm xác nhận cảnh báo                      |
+| 11   | acknowledged_by           | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | NULL; DEFAULT NULL                          | Người dùng xác nhận                              |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 12   | acknowledged_note         | text                                   | tối đa 65.535 byte; tối đa 16.383 ký tự (utf8mb4)            | NULL; DEFAULT NULL                          | Ghi chú xác nhận                                 |
+| 13   | triggered_at              | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cảnh báo phát sinh                     |
+| 14   | resolved_at               | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm xử lý xong                             |
+| 15   | resolved_by               | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | NULL; DEFAULT NULL                          | Người dùng xử lý                                 |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 16   | resolved_note             | text                                   | tối đa 65.535 byte; tối đa 16.383 ký tự (utf8mb4)            | NULL; DEFAULT NULL                          | Ghi chú xử lý                                    |
+| 17   | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+2. BẢNG AUDIT_LOGS
+Số trường: 8
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | user_id                   | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> users.id (ON DELETE SET NULL); NULL;  | Mã người dùng liên quan                          |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | DEFAULT NULL                                |                                                  |
+| 3    | action                    | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NOT NULL                                    | alert_acknowledged, alert_resolved,              |
+|      |                           |                                        |                                                       |                                             | device_controlled, permission_changed            |
+| 4    | resource_type             | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NOT NULL                                    | alert, device, user, rule, schedule              |
+| 5    | resource_id               | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NOT NULL                                    | Mã đối tượng ghi nhật ký                         |
+| 6    | details                   | json                                   | biến đổi; max_allowed_packet hiện tại 67.108.864 byte | NULL; DEFAULT NULL                          | Chi tiết thao tác dạng JSON                      |
+| 7    | ip_address                | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NULL; DEFAULT NULL                          | Trường dữ liệu của bảng audit_logs               |
+| 8    | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+3. BẢNG COMMAND_TEMPLATES
+Số trường: 9
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | name                      | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NOT NULL                                    | Tên hiển thị                                     |
+| 3    | description               | text                                   | tối đa 65.535 byte; tối đa 16.383 ký tự (utf8mb4)            | NULL; DEFAULT NULL                          | Thông tin mô tả                                  |
+| 4    | action                    | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NOT NULL                                    | Hành động cần thực hiện                          |
+| 5    | payload                   | json                                   | biến đổi; max_allowed_packet hiện tại 67.108.864 byte | NOT NULL                                    | Dữ liệu lệnh dạng JSON                           |
+| 6    | device_type               | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NULL; DEFAULT NULL                          | Loại thiết bị áp dụng                            |
+| 7    | is_active                 | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 1                         | Trạng thái kích hoạt                             |
+| 8    | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
+| 9    | updated_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cập nhật gần nhất                      |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+4. BẢNG DEVICE_COMMANDS
+Số trường: 15
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | command_id                | varchar(64)                            | 64 ký tự; tối đa 256 byte (utf8mb4)                   | UQ; NOT NULL                                | Mã duy nhất nhận diện lệnh                       |
+| 3    | device_id                 | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> devices.id (ON DELETE CASCADE); NOT   | Mã thiết bị liên quan                            |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | NULL                                        |                                                  |
+| 4    | action                    | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NOT NULL                                    | Hành động cần thực hiện                          |
+| 5    | payload                   | json                                   | biến đổi; max_allowed_packet hiện tại 67.108.864 byte | NULL; DEFAULT NULL                          | Dữ liệu lệnh dạng JSON                           |
+| 6    | status                    | enum('pending','sent','acked','failed','timeout') | 5 giá trị; 1 byte mã hóa; xem danh sách trong kiểu dữ | NOT NULL; DEFAULT pending                   | Trạng thái xử lý                                 |
+|      |                           |                                        | liệu                                                  |                                             |                                                  |
+| 7    | ack_topic                 | varchar(255)                           | 255 ký tự; tối đa 1.020 byte (utf8mb4)                | NULL; DEFAULT NULL                          | Chủ đề MQTT nhận xác nhận                        |
+| 8    | response_payload          | json                                   | biến đổi; max_allowed_packet hiện tại 67.108.864 byte | NULL; DEFAULT NULL                          | Dữ liệu phản hồi dạng JSON                       |
+| 9    | error_message             | varchar(255)                           | 255 ký tự; tối đa 1.020 byte (utf8mb4)                | NULL; DEFAULT NULL                          | Thông tin lỗi                                    |
+| 10   | expires_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm hết hạn                                |
+| 11   | sent_at                   | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm gửi lệnh                               |
+| 12   | acked_at                  | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm xác nhận lệnh                          |
+| 13   | failed_at                 | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm lệnh thất bại                          |
+| 14   | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
+| 15   | updated_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cập nhật gần nhất                      |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+5. BẢNG DEVICE_GROUP_MEMBERS
+Số trường: 4
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | device_id                 | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> devices.id (ON DELETE CASCADE); UQ    | Mã thiết bị liên quan                            |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | (device_id, group_id); NOT NULL             |                                                  |
+| 3    | group_id                  | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> device_groups.id (ON DELETE CASCADE); | Mã nhóm thiết bị                                 |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | UQ (device_id, group_id); NOT NULL          |                                                  |
+| 4    | added_at                  | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm thêm thiết bị vào nhóm                 |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+6. BẢNG DEVICE_GROUPS
+Số trường: 10
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | name                      | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NOT NULL                                    | Tên hiển thị                                     |
+| 3    | description               | text                                   | tối đa 65.535 byte; tối đa 16.383 ký tự (utf8mb4)            | NULL; DEFAULT NULL                          | Thông tin mô tả                                  |
+| 4    | parent_id                 | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> device_groups.id (ON DELETE SET       | Mã nhóm cha                                      |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | NULL); NULL; DEFAULT NULL                   |                                                  |
+| 5    | sort_order                | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | NOT NULL; DEFAULT 0                         | Thứ tự sắp xếp nhóm                              |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 6    | is_active                 | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 1                         | Trạng thái kích hoạt                             |
+| 7    | color                     | varchar(7)                             | 7 ký tự; tối đa 28 byte (utf8mb4)                     | NULL; DEFAULT #005B71                       | Màu đại diện                                     |
+| 8    | icon                      | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NOT NULL; DEFAULT bi-house                  | Biểu tượng nhóm                                  |
+| 9    | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
+| 10   | updated_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cập nhật gần nhất                      |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+7. BẢNG DEVICES
+Số trường: 19
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | device_code               | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | UQ; NOT NULL                                | Mã duy nhất của thiết bị                         |
+| 3    | name                      | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NOT NULL                                    | Tên hiển thị                                     |
+| 4    | location                  | varchar(150)                           | 150 ký tự; tối đa 600 byte (utf8mb4)                  | NULL; DEFAULT NULL                          | Vị trí lắp đặt thiết bị                          |
+| 5    | description               | text                                   | tối đa 65.535 byte; tối đa 16.383 ký tự (utf8mb4)            | NULL; DEFAULT NULL                          | Thông tin mô tả                                  |
+| 6    | image_url                 | varchar(255)                           | 255 ký tự; tối đa 1.020 byte (utf8mb4)                | NULL; DEFAULT NULL                          | Đường dẫn ảnh thiết bị                           |
+| 7    | is_online                 | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 0                         | Trạng thái trực tuyến                            |
+| 8    | last_status               | varchar(20)                            | 20 ký tự; tối đa 80 byte (utf8mb4)                    | NOT NULL; DEFAULT offline                   | Trạng thái gần nhất của thiết bị                 |
+| 9    | last_seen_at              | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm thiết bị được ghi nhận lần cuối        |
+| 10   | battery_level             | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | NULL; DEFAULT NULL                          | Pin % (0-100)                                    |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 11   | power_status              | varchar(20)                            | 20 ký tự; tối đa 80 byte (utf8mb4)                    | NULL; DEFAULT NULL                          | AC, Battery, Solar, POE                          |
+| 12   | firmware_version          | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NULL; DEFAULT NULL                          | Phiên bản firmware                               |
+| 13   | ip_address                | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NULL; DEFAULT NULL                          | Trường dữ liệu của bảng devices                  |
+| 14   | mac_address               | varchar(20)                            | 20 ký tự; tối đa 80 byte (utf8mb4)                    | NULL; DEFAULT NULL                          | Địa chỉ MAC                                      |
+| 15   | device_type               | enum('sensor_node','actuator','hybrid','sensor','gateway','camera','utility') | 7 giá trị; 1 byte mã hóa; xem danh sách trong kiểu dữ | NOT NULL; DEFAULT sensor_node               | Loại thiết bị áp dụng                            |
+|      |                           |                                        | liệu                                                  |                                             |                                                  |
+| 16   | components                | json                                   | biến đổi; max_allowed_packet hiện tại 67.108.864 byte | NULL; DEFAULT NULL                          | Danh sách các thành phần phần cứng: actuators,   |
+|      |                           |                                        |                                                       |                                             | sensors, pwmChannels                             |
+| 17   | is_active                 | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 1                         | Trạng thái kích hoạt                             |
+| 18   | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
+| 19   | updated_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cập nhật gần nhất                      |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+8. BẢNG EMAIL_JOBS
+Số trường: 13
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | alert_id                  | bigint                                 | 8 byte (64 bit); 19 chữ số; miền giá trị              | FK -> alerts.id (ON DELETE CASCADE); NOT    | Trường dữ liệu của bảng email_jobs               |
+|      |                           |                                        | -9.223.372.036.854.775.808..9.223.372.036.854.775.807 | NULL                                        |                                                  |
+| 3    | device_id                 | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> devices.id (ON DELETE CASCADE); NOT   | Mã thiết bị liên quan                            |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | NULL                                        |                                                  |
+| 4    | to_email                  | varchar(255)                           | 255 ký tự; tối đa 1.020 byte (utf8mb4)                | NOT NULL                                    | Địa chỉ email nhận                               |
+| 5    | subject                   | varchar(255)                           | 255 ký tự; tối đa 1.020 byte (utf8mb4)                | NOT NULL                                    | Tiêu đề email                                    |
+| 6    | body                      | longtext                               | tối đa 4.294.967.295 byte; tối đa 1.073.741.823 ký tự        | NOT NULL                                    | Nội dung email                                   |
+|      |                           |                                        | (utf8mb4)                                             |                                             |                                                  |
+| 7    | status                    | enum('pending','processing','sent','failed') | 4 giá trị; 1 byte mã hóa; xem danh sách trong kiểu dữ | NOT NULL; DEFAULT pending                   | Trạng thái xử lý                                 |
+|      |                           |                                        | liệu                                                  |                                             |                                                  |
+| 8    | retry_count               | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | NOT NULL; DEFAULT 0                         | Số lần thử gửi lại                               |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 9    | max_retries               | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | NOT NULL; DEFAULT 5                         | Số lần gửi lại tối đa                            |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 10   | next_attempt_at           | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm thử gửi tiếp theo                      |
+| 11   | last_error                | text                                   | tối đa 65.535 byte; tối đa 16.383 ký tự (utf8mb4)            | NULL; DEFAULT NULL                          | Lỗi gửi gần nhất                                 |
+| 12   | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
+| 13   | updated_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cập nhật gần nhất                      |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+9. BẢNG NOTIFICATION_SETTINGS
+Số trường: 17
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | user_id                   | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> users.id (ON DELETE CASCADE); UQ; NOT | Mã người dùng liên quan                          |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | NULL                                        |                                                  |
+| 3    | alert_new                 | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 1                         | Thông báo cảnh báo mới                           |
+| 4    | alert_device_offline      | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 1                         | Thông báo thiết bị ngoại tuyến                   |
+| 5    | alert_device_online       | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 0                         | Thông báo thiết bị trực tuyến                    |
+| 6    | email_enabled             | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 0                         | Bật/tắt thông báo email                          |
+| 7    | email_address             | varchar(255)                           | 255 ký tự; tối đa 1.020 byte (utf8mb4)                | NULL; DEFAULT NULL                          | Email nhận thông báo                             |
+| 8    | email_frequency           | enum('immediate','hourly','daily')     | 3 giá trị; 1 byte mã hóa; xem danh sách trong kiểu dữ | NULL; DEFAULT immediate                     | Tần suất gửi email                               |
+|      |                           |                                        | liệu                                                  |                                             |                                                  |
+| 9    | telegram_enabled          | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 0                         | Bật/tắt thông báo Telegram                       |
+| 10   | telegram_token            | varchar(255)                           | 255 ký tự; tối đa 1.020 byte (utf8mb4)                | NULL; DEFAULT NULL                          | Token bot Telegram                               |
+| 11   | telegram_chat_id          | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NULL; DEFAULT NULL                          | Mã cuộc trò chuyện Telegram                      |
+| 12   | quiet_hours_enabled       | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 0                         | Bật/tắt giờ yên lặng                             |
+| 13   | quiet_hours_start         | time                                   | 3 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT 22:00:00                      | Giờ bắt đầu yên lặng                             |
+| 14   | quiet_hours_end           | time                                   | 3 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT 07:00:00                      | Giờ kết thúc yên lặng                            |
+| 15   | quiet_days                | varchar(20)                            | 20 ký tự; tối đa 80 byte (utf8mb4)                    | NULL; DEFAULT mon,tue,wed,thu,fri           | Các ngày áp dụng giờ yên lặng                    |
+| 16   | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
+| 17   | updated_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cập nhật gần nhất                      |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+10. BẢNG RULES
+Số trường: 15
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | name                      | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NOT NULL                                    | Tên hiển thị                                     |
+| 3    | description               | text                                   | tối đa 65.535 byte; tối đa 16.383 ký tự (utf8mb4)            | NULL; DEFAULT NULL                          | Thông tin mô tả                                  |
+| 4    | trigger_device_id         | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> devices.id (ON DELETE CASCADE); NOT   | Thiết bị cung cấp dữ liệu kích hoạt              |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | NULL                                        |                                                  |
+| 5    | trigger_data_type         | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NOT NULL                                    | Loại dữ liệu kích hoạt                           |
+| 6    | condition_op              | enum('>','<','==','>=','<=')           | 5 giá trị; 1 byte mã hóa; xem danh sách trong kiểu dữ | NOT NULL                                    | Toán tử so sánh                                  |
+|      |                           |                                        | liệu                                                  |                                             |                                                  |
+| 7    | threshold                 | decimal(10,2)                          | precision 10; scale 2; 5 byte lưu trữ                 | NOT NULL                                    | Ngưỡng so sánh                                   |
+| 8    | action_device_id          | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> devices.id (ON DELETE CASCADE); NOT   | Thiết bị nhận hành động                          |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | NULL                                        |                                                  |
+| 9    | action_payload            | json                                   | biến đổi; max_allowed_packet hiện tại 67.108.864 byte | NOT NULL                                    | {"action": "turn_on", "value": 100}              |
+| 10   | is_active                 | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 1                         | Trạng thái kích hoạt                             |
+| 11   | is_one_time               | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 0                         | Chỉ chạy một lần                                 |
+| 12   | execution_count           | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | NULL; DEFAULT 0                             | Số lần đã thực thi                               |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 13   | last_executed_at          | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm thực thi gần nhất                      |
+| 14   | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
+| 15   | updated_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cập nhật gần nhất                      |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+11. BẢNG SCHEDULES
+Số trường: 9
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | name                      | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NOT NULL                                    | Tên hiển thị                                     |
+| 3    | description               | text                                   | tối đa 65.535 byte; tối đa 16.383 ký tự (utf8mb4)            | NULL; DEFAULT NULL                          | Thông tin mô tả                                  |
+| 4    | cron_expression           | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NOT NULL                                    | 0 22 * * * = 22:00 hàng ngày                     |
+| 5    | action_device_id          | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> devices.id (ON DELETE CASCADE); NOT   | Thiết bị nhận hành động                          |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | NULL                                        |                                                  |
+| 6    | action_payload            | json                                   | biến đổi; max_allowed_packet hiện tại 67.108.864 byte | NOT NULL                                    | Nội dung hành động dạng JSON                     |
+| 7    | is_active                 | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 1                         | Trạng thái kích hoạt                             |
+| 8    | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
+| 9    | updated_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cập nhật gần nhất                      |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+12. BẢNG SENSOR_DATA
+Số trường: 7
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | bigint                                 | 8 byte (64 bit); 19 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -9.223.372.036.854.775.808..9.223.372.036.854.775.807 |                                             |                                                  |
+| 2    | device_id                 | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> devices.id (ON DELETE CASCADE); NOT   | Mã thiết bị liên quan                            |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | NULL                                        |                                                  |
+| 3    | data_type                 | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NOT NULL                                    | temperature, humidity, smoke, gas, light,        |
+|      |                           |                                        |                                                       |                                             | pressure, etc.                                   |
+| 4    | data_value                | decimal(10,2)                          | precision 10; scale 2; 5 byte lưu trữ                 | NOT NULL                                    | Giá trị đo được                                  |
+| 5    | unit                      | varchar(20)                            | 20 ký tự; tối đa 80 byte (utf8mb4)                    | NULL; DEFAULT NULL                          | °C, %, ppm, hPa, lux, etc.                       |
+| 6    | received_at               | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm máy chủ nhận dữ liệu                   |
+| 7    | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+13. BẢNG SETTINGS
+Số trường: 8
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | device_id                 | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> devices.id (ON DELETE CASCADE); UQ    | Mã thiết bị liên quan                            |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | (device_id, setting_key); NULL; DEFAULT     |                                                  |
+|      |                           |                                        |                                                       | NULL                                        |                                                  |
+| 3    | setting_key               | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | UQ (device_id, setting_key); NOT NULL       | Khóa cài đặt                                     |
+| 4    | setting_value             | text                                   | tối đa 65.535 byte; tối đa 16.383 ký tự (utf8mb4)            | NOT NULL                                    | Giá trị cài đặt                                  |
+| 5    | setting_type              | enum('string','number','boolean','json') | 4 giá trị; 1 byte mã hóa; xem danh sách trong kiểu dữ | NOT NULL; DEFAULT string                    | Kiểu giá trị cài đặt                             |
+|      |                           |                                        | liệu                                                  |                                             |                                                  |
+| 6    | description               | text                                   | tối đa 65.535 byte; tối đa 16.383 ký tự (utf8mb4)            | NULL; DEFAULT NULL                          | Thông tin mô tả                                  |
+| 7    | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
+| 8    | updated_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cập nhật gần nhất                      |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+14. BẢNG USER_DEVICE_PERMISSIONS
+Số trường: 6
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | user_id                   | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> users.id (ON DELETE CASCADE); UQ      | Mã người dùng liên quan                          |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | (user_id, device_id, permission); NOT NULL  |                                                  |
+| 3    | device_id                 | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> devices.id (ON DELETE CASCADE); UQ    | Mã thiết bị liên quan                            |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | (user_id, device_id, permission); NOT NULL  |                                                  |
+| 4    | permission                | enum('view','control','config')        | 3 giá trị; 1 byte mã hóa; xem danh sách trong kiểu dữ | UQ (user_id, device_id, permission); NOT    | view: xem, control: điều khiển, config: cấu hình |
+|      |                           |                                        | liệu                                                  | NULL; DEFAULT view                          |                                                  |
+| 5    | granted_by                | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | FK -> users.id (ON DELETE SET NULL); NULL;  | Người cấp quyền                                  |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         | DEFAULT NULL                                |                                                  |
+| 6    | granted_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cấp quyền                              |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+###############################################################################################
+15. BẢNG USERS
+Số trường: 14
+
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| STT  | Tên trường                | Kiểu dữ liệu                           | Độ rộng / kích thước                                  | Ràng buộc                                   | Mô tả                                            |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+| 1    | id                        | int                                    | 4 byte (32 bit); 10 chữ số; miền giá trị              | PK; NOT NULL; AI                            | Mã định danh bản ghi                             |
+|      |                           |                                        | -2.147.483.648..2.147.483.647                         |                                             |                                                  |
+| 2    | email                     | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | UQ; NOT NULL                                | Địa chỉ email đăng nhập                          |
+| 3    | password                  | varchar(255)                           | 255 ký tự; tối đa 1.020 byte (utf8mb4)                | NOT NULL                                    | Mật khẩu đã mã hóa                               |
+| 4    | full_name                 | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NULL; DEFAULT NULL                          | Họ và tên                                        |
+| 5    | phone                     | varchar(20)                            | 20 ký tự; tối đa 80 byte (utf8mb4)                    | NULL; DEFAULT NULL                          | Số điện thoại                                    |
+| 6    | department                | varchar(100)                           | 100 ký tự; tối đa 400 byte (utf8mb4)                  | NULL; DEFAULT NULL                          | Phòng ban                                        |
+| 7    | avatar                    | varchar(255)                           | 255 ký tự; tối đa 1.020 byte (utf8mb4)                | NULL; DEFAULT NULL                          | Đường dẫn ảnh đại diện                           |
+| 8    | role                      | enum('admin','operator','user')        | 3 giá trị; 1 byte mã hóa; xem danh sách trong kiểu dữ | NOT NULL; DEFAULT user                      | Vai trò người dùng                               |
+|      |                           |                                        | liệu                                                  |                                             |                                                  |
+| 9    | is_active                 | tinyint(1)                             | 1 byte (8 bit); 3 chữ số; miền giá trị -128..127      | NOT NULL; DEFAULT 1                         | Trạng thái kích hoạt                             |
+| 10   | last_activity             | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm hoạt động gần nhất                     |
+| 11   | last_login_at             | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NULL; DEFAULT NULL                          | Thời điểm đăng nhập gần nhất                     |
+| 12   | last_login_ip             | varchar(50)                            | 50 ký tự; tối đa 200 byte (utf8mb4)                   | NULL; DEFAULT NULL                          | Địa chỉ IP đăng nhập gần nhất                    |
+| 13   | created_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm tạo bản ghi                            |
+| 14   | updated_at                | datetime                               | 5 byte; phần giây 0 chữ số chính xác                  | NOT NULL; DEFAULT CURRENT_TIMESTAMP         | Thời điểm cập nhật gần nhất                      |
++------+---------------------------+----------------------------------------+-------------------------------------------------------+---------------------------------------------+--------------------------------------------------+
+
+===========================================================================
+KẾT THÚC BÁO CÁO

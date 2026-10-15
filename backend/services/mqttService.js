@@ -1,0 +1,443 @@
+const crypto = require("crypto");
+const mqtt = require("mqtt");
+const Joi = require("joi");
+const env = require("../config/env");
+const { Op } = require("sequelize");
+const { Device, DeviceCommand, SensorData } = require("../models");
+const { emitEvent } = require("./socketService");
+const { checkRules } = require("./automationService");
+const { maybeCreateAlert } = require("./alertService");
+const { getEffectiveSettings } = require("./settingsService");
+const { mergeDeviceComponents } = require("../utils/deviceComponents");
+
+let mqttClient;
+let timeoutSweepStarted = false;
+const DEVICE_OFFLINE_TIMEOUT_MS = 60_000;
+
+const telemetrySchema = Joi.object({
+  deviceCode: Joi.string().required(),
+  timestamp: Joi.alternatives().try(
+    Joi.date().iso(),
+    Joi.number()
+  ).required(),
+  deviceType: Joi.string().valid("sensor_node", "actuator", "hybrid").optional()
+}).unknown(true);
+
+function getTopic(topicSuffix) {
+  return `${env.mqtt.topicRoot}/${topicSuffix}`;
+}
+
+function parseJsonPayload(message) {
+  try {
+    return JSON.parse(message.toString());
+  } catch (error) {
+    return null;
+  }
+}
+
+function emitRealtimeEvent(primaryEvent, legacyEvent, payload) {
+  // Chỉ emit tên chuẩn mới – không emit legacy để tránh frontend gọi handler 2 lần
+  emitEvent(primaryEvent, payload);
+}
+
+async function findOrCreateDevice(deviceCode, deviceType = "sensor_node") {
+  const [device] = await Device.findOrCreate({
+    where: { deviceCode },
+    defaults: {
+      deviceCode,
+      name: `Thiết bị ${deviceCode}`,
+      location: "Chưa cập nhật",
+      deviceType
+    }
+  });
+
+  return device;
+}
+
+async function resolveDevice(deviceOrCode) {
+  if (!deviceOrCode) {
+    return null;
+  }
+
+  if (typeof deviceOrCode === "string") {
+    return Device.findOne({ where: { deviceCode: deviceOrCode } });
+  }
+
+  return deviceOrCode;
+}
+
+function serializeDevice(device) {
+  return {
+    id: device.id,
+    deviceCode: device.deviceCode,
+    name: device.name,
+    location: device.location,
+    isOnline: device.isOnline,
+    lastStatus: device.lastStatus,
+    lastSeenAt: device.lastSeenAt,
+    deviceType: device.deviceType,
+    description: device.description,
+    imageUrl: device.imageUrl,
+    components: device.components
+  };
+}
+
+function serializeCommand(command) {
+  if (!command) {
+    return null;
+  }
+
+  const raw = typeof command.toJSON === "function" ? command.toJSON() : command;
+  return {
+    id: raw.id,
+    commandId: raw.commandId,
+    deviceId: raw.deviceId,
+    action: raw.action,
+    payload: raw.payload,
+    status: raw.status,
+    ackTopic: raw.ackTopic,
+    responsePayload: raw.responsePayload,
+    errorMessage: raw.errorMessage,
+    sentAt: raw.sentAt,
+    ackedAt: raw.ackedAt,
+    failedAt: raw.failedAt,
+    expiresAt: raw.expiresAt,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    deviceCode: raw.device?.deviceCode,
+    deviceName: raw.device?.name
+  };
+}
+
+function emitCommandUpdate(command) {
+  emitRealtimeEvent("device-command:update", null, serializeCommand(command));
+}
+
+async function handleStatusMessage(deviceCode, payload, isRetained = false) {
+  if (payload.status === "online" && isRetained) {
+    console.log(`[MQTT] Bỏ qua trạng thái online retained cũ của thiết bị: ${deviceCode}`);
+    return;
+  }
+
+  const device = await findOrCreateDevice(deviceCode, payload.deviceType || "sensor_node");
+  
+  // Nếu thiết bị bị dừng kết nối (isActive = false), bỏ qua cập nhật từ simulator
+  if (!device.isActive) {
+    console.log(`[MQTT] Bỏ qua status message cho thiết bị không hoạt động: ${deviceCode}`);
+    return;
+  }
+  
+  const status = payload.status === "online" ? "online" : "offline";
+
+  const updateData = {
+    isOnline: status === "online",
+    lastStatus: status,
+    lastSeenAt: new Date()
+  };
+
+  if (payload && payload.components !== undefined && payload.components !== null) {
+    updateData.components = mergeDeviceComponents(device.components, payload.components);
+  }
+
+  await device.update(updateData);
+
+  // Chỉ emit canonical event name 'device:status' – frontend không lắng nghe legacy 'deviceStatus' nữa
+  emitEvent("device:status", serializeDevice(device));
+}
+
+async function handleTelemetryMessage(deviceCode, payload) {
+  // Validate telemetry payload
+  const { error, value: validatedPayload } = telemetrySchema.validate(payload);
+  
+  if (error) {
+    console.error(`[MQTT] Xác thực dữ liệu thất bại cho ${deviceCode}:`, error.message);
+    return;
+  }
+
+  const device = await findOrCreateDevice(deviceCode);
+  
+  // Bỏ qua telemetry của thiết bị đã bị vô hiệu hóa hoặc ngắt kết nối thủ công.
+  if (!device.isActive) {
+    console.log(`[MQTT] Bỏ qua telemetry message cho thiết bị không hoạt động: ${deviceCode}`);
+    return;
+  }
+  
+  const receivedAt = new Date();
+  const sensorMetaMap = (device.components && typeof device.components === "object" && !Array.isArray(device.components))
+    ? device.components.sensors || {}
+    : {};
+
+  // Bảng chuẩn hoá tên cảm biến: key thô từ telemetry → dataType chuẩn dùng trong DB/frontend
+  const SENSOR_KEY_MAP = {
+    lux: "light",          // cảm biến ánh sáng BH1750 / LDR gửi "lux", frontend dùng "light"
+    co: "co",              // giữ nguyên
+    soil_moisture: "soil_moisture",
+    uv_index: "uv_index",
+    water_level: "water_level"
+  };
+
+  const EXCLUDED_KEYS = new Set(["deviceCode", "timestamp", "deviceType", "_state"]);
+  const sensorKeys = Object.keys(validatedPayload).filter(
+    (key) => !EXCLUDED_KEYS.has(key) && typeof validatedPayload[key] !== "object"
+  );
+
+  const sensorRecords = [];
+  for (const key of sensorKeys) {
+    const normalizedKey = SENSOR_KEY_MAP[key] || key;
+    const record = await SensorData.create({
+      deviceId: device.id,
+      dataType: normalizedKey,
+      dataValue: validatedPayload[key],
+      unit: sensorMetaMap?.[key]?.unit ?? null,
+      receivedAt
+    });
+    sensorRecords.push(record);
+
+    await checkRules(device.id, normalizedKey, validatedPayload[key]);
+  }
+
+  // Check and create alert if needed
+  await maybeCreateAlert(device, validatedPayload, receivedAt);
+
+  await device.update({
+    isOnline: true,
+    lastStatus: "online",
+    lastSeenAt: receivedAt
+  });
+
+  const serializedDevice = serializeDevice(device);
+
+  emitEvent("device:status", serializedDevice);
+  emitEvent("telemetry:update", {
+    sensors: sensorRecords,
+    device: serializedDevice
+  });
+}
+
+async function handleAckMessage(deviceCode, payload) {
+  const commandId = String(payload.command_id || payload.commandId || "").trim();
+  if (!commandId) {
+    return;
+  }
+
+  const command = await DeviceCommand.findOne({
+    where: { commandId },
+    include: [{ model: Device, as: "device" }]
+  });
+
+  if (!command) {
+    return;
+  }
+
+  const ackStatus = payload.status === "failed" ? "failed" : "acked";
+  const now = new Date();
+
+  await command.update({
+    status: ackStatus,
+    responsePayload: payload,
+    errorMessage: payload.error || null,
+    ackedAt: ackStatus === "acked" ? now : command.ackedAt,
+    failedAt: ackStatus === "failed" ? now : command.failedAt
+  });
+
+  emitCommandUpdate(command);
+  console.log(`[MQTT] ACK ${ackStatus} cho ${deviceCode}: ${commandId}`);
+}
+
+async function routeIncomingMessage(topic, message, packet = {}) {
+  const payload = parseJsonPayload(message);
+
+  if (!payload) {
+    return;
+  }
+
+  const topicParts = topic.split("/");
+  const channel = topicParts[topicParts.length - 1];
+  const deviceCode = topicParts[topicParts.length - 2];
+
+  if (!deviceCode) {
+    return;
+  }
+
+  if (channel === "status") {
+    await handleStatusMessage(deviceCode, payload, packet.retain === true);
+  }
+
+  if (channel === "telemetry") {
+    await handleTelemetryMessage(deviceCode, payload);
+  }
+
+  if (channel === "acks") {
+    await handleAckMessage(deviceCode, payload);
+  }
+}
+
+async function markTimedOutCommands() {
+  const now = new Date();
+  const commands = await DeviceCommand.findAll({
+    where: {
+      status: {
+        [Op.in]: ["pending", "sent"]
+      },
+      expiresAt: {
+        [Op.lte]: now
+      }
+    },
+    include: [{ model: Device, as: "device" }]
+  });
+
+  for (const command of commands) {
+    await command.update({
+      status: "timeout",
+      failedAt: now,
+      errorMessage: command.errorMessage || "Thiết bị không phản hồi ACK đúng hạn"
+    });
+    emitCommandUpdate(command);
+  }
+}
+
+async function markStaleDevicesOffline() {
+  const staleBefore = new Date(Date.now() - DEVICE_OFFLINE_TIMEOUT_MS);
+  const devices = await Device.findAll({
+    where: {
+      isOnline: true,
+      [Op.or]: [
+        { lastSeenAt: null },
+        { lastSeenAt: { [Op.lte]: staleBefore } }
+      ]
+    }
+  });
+
+  for (const device of devices) {
+    await device.update({
+      isOnline: false,
+      lastStatus: "offline"
+    });
+    emitEvent("device:status", serializeDevice(device));
+  }
+}
+
+function startTimeoutSweep() {
+  if (timeoutSweepStarted) {
+    return;
+  }
+
+  timeoutSweepStarted = true;
+  setInterval(() => {
+    markTimedOutCommands().catch((error) => {
+      console.error("[MQTT] Lỗi kiểm tra timeout lệnh:", error.message);
+    });
+    markStaleDevicesOffline().catch((error) => {
+      console.error("[MQTT] Lỗi kiểm tra trạng thái thiết bị:", error.message);
+    });
+  }, 10_000);
+}
+
+function publishAsync(topic, payload) {
+  return new Promise((resolve, reject) => {
+    mqttClient.publish(topic, JSON.stringify(payload), { qos: 1 }, (error) => {
+      if (error) {
+        return reject(error);
+      }
+
+      return resolve();
+    });
+  });
+}
+
+async function initializeMqtt() {
+  mqttClient = mqtt.connect(env.mqtt.brokerUrl, {
+    clientId: env.mqtt.clientId,
+    username: env.mqtt.username || undefined,
+    password: env.mqtt.password || undefined,
+    reconnectPeriod: 5000,
+    clean: true
+  });
+
+  mqttClient.on("connect", () => {
+    console.log("[MQTT] Đã kết nối đến broker");
+    mqttClient.subscribe(getTopic("devices/+/status"));
+    mqttClient.subscribe(getTopic("devices/+/telemetry"));
+    mqttClient.subscribe(getTopic("devices/+/acks"));
+  });
+
+  mqttClient.on("message", async (topic, message, packet) => {
+    try {
+      await routeIncomingMessage(topic, message, packet);
+    } catch (error) {
+      console.error("[MQTT] Lỗi xử lý tin nhắn:", error.message);
+    }
+  });
+
+  mqttClient.on("error", (error) => {
+    console.error("[MQTT] Lỗi kết nối:", error.message);
+  });
+
+  await markStaleDevicesOffline();
+  startTimeoutSweep();
+}
+
+async function publishDeviceCommand(deviceOrCode, payload) {
+  if (!mqttClient || !mqttClient.connected) {
+    throw new Error("MQTT client chưa kết nối");
+  }
+
+  const device = await resolveDevice(deviceOrCode);
+  if (!device) {
+    throw new Error("Không tìm thấy thiết bị để gửi lệnh");
+  }
+
+  const settings = await getEffectiveSettings(device.id);
+  const commandId = crypto.randomUUID();
+  const ackTopic = getTopic(`devices/${device.deviceCode}/acks`);
+  const timeoutSeconds = settings.effective.commandTimeoutSeconds || 15;
+  const expiresAt = new Date(Date.now() + timeoutSeconds * 1000);
+  const mqttPayload = {
+    commandId,
+    command_id: commandId,
+    action: payload.action,
+    payload: payload.payload || {},
+    timestamp: payload.timestamp || new Date().toISOString(),
+    ackTopic
+  };
+
+  const command = await DeviceCommand.create({
+    commandId,
+    deviceId: device.id,
+    action: mqttPayload.action,
+    payload: mqttPayload.payload,
+    status: "pending",
+    ackTopic,
+    expiresAt
+  });
+
+  await command.reload({ include: [{ model: Device, as: "device" }] });
+  emitCommandUpdate(command);
+
+  const topic = getTopic(`devices/${device.deviceCode}/commands`);
+  try {
+    await publishAsync(topic, mqttPayload);
+    await command.update({
+      status: "sent",
+      sentAt: new Date()
+    });
+    emitCommandUpdate(command);
+    console.log(`[MQTT] Đã gửi lệnh đến ${device.deviceCode}:`, mqttPayload.action);
+    return serializeCommand(command);
+  } catch (error) {
+    await command.update({
+      status: "failed",
+      failedAt: new Date(),
+      errorMessage: error.message
+    });
+    emitCommandUpdate(command);
+    throw error;
+  }
+}
+
+module.exports = {
+  initializeMqtt,
+  publishDeviceCommand,
+  routeIncomingMessage,
+  markStaleDevicesOffline
+};
