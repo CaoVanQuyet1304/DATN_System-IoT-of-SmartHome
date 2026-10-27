@@ -15,10 +15,11 @@
 #include <Adafruit_SSD1306.h>
 #include <NTPClient.h>
 #include <WiFiUdp.h>
+#include <stdint.h>
 
 const char* WIFI_SSID   = "Wokwi-GUEST";
 const char* WIFI_PASS   = "";
-const char* MQTT_HOST   = "bdddc210.ala.asia-southeast1.emqxsl.com";
+const char* MQTT_HOST   = "w107cc9d.ala.asia-southeast1.emqxsl.com";
 const int   MQTT_PORT   = 8883;
 const char* MQTT_USER   = "cvquyet0103";
 const char* MQTT_PASS   = "123456";
@@ -33,17 +34,20 @@ const char* TOPIC_ROOT  = "iot-monitor";
 #define SCL_PIN   23
 #define OLED_ADDR 0x3C
 
-#define PUBLISH_INTERVAL_MS 240000UL  // 4 phút
+#define PUBLISH_INTERVAL_MS 5000UL  // 5 giây để kiểm tra nhanh trong demo
+#define STATUS_INTERVAL_MS 20000UL
 
 DHT dht(DHT_PIN, DHT_TYPE);
 Adafruit_SSD1306 display(128, 64, &Wire, -1);
 WiFiClientSecure wifiClient;
 WiFiUDP ntpUDP;
-NTPClient timeClient(ntpUDP, "pool.ntp.org", 7 * 3600); // UTC+7
+NTPClient timeClient(ntpUDP, "pool.ntp.org", 0);
 PubSubClient mqtt(wifiClient);
 unsigned long lastPub = 0;
+unsigned long lastStatusPub = 0;
 unsigned long ntpLastSync = 0;
 bool ntpSynced = false;
+bool mqttWasConnected = false;
 
 // Trạng thái điều khiển
 struct AcState {
@@ -56,7 +60,7 @@ struct AcState {
 String telemetryTopic() { return String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/telemetry"; }
 String statusTopic()    { return String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/status";    }
 String commandTopic()   { return String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/commands";  }
-String ackTopic()       { return String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/ack";       }
+String ackTopic()       { return String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/acks";      }
 
 void updateOLED(float temp, float hum) {
   display.clearDisplay();
@@ -90,27 +94,54 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
   if (deserializeJson(doc, payload, length) != DeserializationError::Ok) return;
 
   String action = doc["action"] | "";
-  String cmdId  = doc["commandId"] | "";
+  String cmdId = doc["commandId"].as<String>();
+  if (cmdId.length() == 0) cmdId = doc["command_id"].as<String>();
+  JsonObject commandPayload = doc["payload"].as<JsonObject>();
+  bool handled = false;
 
-  if (action == "turn_on")  { acState.isOn = true;  digitalWrite(RELAY_PIN, HIGH); digitalWrite(LED_PIN, HIGH); }
-  if (action == "turn_off") { acState.isOn = false; digitalWrite(RELAY_PIN, LOW);  digitalWrite(LED_PIN, LOW);  }
-  if (action == "set_temperature" && doc["payload"].containsKey("target_temp")) {
-    acState.targetTemp = doc["payload"]["target_temp"].as<float>();
+  if (action == "turn_on" || action == "turn_off") {
+    acState.isOn = action == "turn_on";
+    handled = true;
+  } else if (action == "setOutput" && commandPayload["channel"] == 1) {
+    String outputState = commandPayload["state"] | "";
+    if (outputState == "ON" || outputState == "OFF") {
+      acState.isOn = outputState == "ON";
+      handled = true;
+    }
+  } else if (action == "setPWM" && commandPayload["channel"] == 1 && commandPayload.containsKey("value")) {
+    int value = commandPayload["value"].as<int>();
+    handled = value >= 0 && value <= 100;
+    if (handled) acState.fanSpeed = constrain((value * 3 + 50) / 100, 0, 3);
+  } else if (action == "set_temperature" && commandPayload.containsKey("target_temp")) {
+    acState.targetTemp = commandPayload["target_temp"].as<float>();
+    handled = true;
+  } else if (action == "setMode" || action == "set_mode") {
+    acState.mode = commandPayload["mode"] | acState.mode;
+    handled = true;
+  } else if (action == "set_fan_speed") {
+    acState.fanSpeed = constrain(commandPayload["fan_speed"] | acState.fanSpeed, 0, 3);
+    handled = true;
   }
-  if (action == "set_mode"      ) acState.mode     = doc["payload"]["mode"]      | acState.mode;
-  if (action == "set_fan_speed" ) acState.fanSpeed = doc["payload"]["fan_speed"] | acState.fanSpeed;
+
+  digitalWrite(RELAY_PIN, acState.isOn ? HIGH : LOW);
+  digitalWrite(LED_PIN, acState.isOn ? HIGH : LOW);
 
   Serial.printf("[CMD] action=%s targetTemp=%.1f mode=%s fan=%d\n",
     action.c_str(), acState.targetTemp, acState.mode.c_str(), acState.fanSpeed);
 
   // Gửi ACK về server
   if (cmdId.length() > 0) {
-    StaticJsonDocument<128> ack;
+    StaticJsonDocument<256> ack;
     ack["commandId"] = cmdId;
-    ack["status"]    = "acked";
+    ack["status"]    = handled ? "acked" : "failed";
     ack["deviceCode"]= DEVICE_CODE;
-    char buf[128]; serializeJson(ack, buf);
-    mqtt.publish(ackTopic().c_str(), buf);
+    if (!handled) ack["error"] = "Unsupported action or invalid payload";
+    char buf[256]; serializeJson(ack, buf);
+    String destination = doc["ackTopic"].as<String>();
+    if (destination.length() == 0) destination = ackTopic();
+    if (!mqtt.publish(destination.c_str(), buf)) {
+      Serial.printf("[MQTT] ACK publish failed, state=%d\n", mqtt.state());
+    }
   }
 }
 
@@ -124,19 +155,37 @@ void connectMQTT() {
   wifiClient.setInsecure();
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMqttMessage);
-  String cid = String("wokwi-") + DEVICE_CODE;
+  mqtt.setBufferSize(512);
+  mqtt.setKeepAlive(60);
+  mqtt.setSocketTimeout(15);
+  String cid = String("hvac-") + DEVICE_CODE;
+  const char* willMessage =
+    "{\"status\":\"offline\",\"deviceType\":\"hybrid\",\"deviceCode\":\"HVAC-01\"}";
   while (!mqtt.connected()) {
-    if (mqtt.connect(cid.c_str(), MQTT_USER, MQTT_PASS)) {
+    String status = statusTopic();
+    if (mqtt.connect(cid.c_str(), MQTT_USER, MQTT_PASS, status.c_str(), 1, true, willMessage)) {
       Serial.println("[MQTT] Connected");
-      mqtt.subscribe(commandTopic().c_str());
-      mqtt.publish(statusTopic().c_str(),
-        "{\"isOnline\":true,\"deviceCode\":\"HVAC-01\"}", true);
-    } else { delay(3000); }
+      mqttWasConnected = true;
+      lastStatusPub = 0;
+      if (!mqtt.subscribe(commandTopic().c_str())) {
+        Serial.printf("[MQTT] Command subscribe failed, state=%d\n", mqtt.state());
+      }
+      if (!mqtt.publish(statusTopic().c_str(),
+        "{\"status\":\"online\",\"deviceType\":\"hybrid\",\"deviceCode\":\"HVAC-01\",\"components\":{\"controls\":[{\"type\":\"fan\",\"actuatorCount\":1,\"pwmCount\":1}],\"actuators\":[{\"channel\":1,\"label\":\"AC relay\",\"state\":\"ON\"}],\"pwmChannels\":[{\"channel\":1,\"label\":\"Fan speed\",\"value\":2}]}}", false)) {
+        Serial.printf("[MQTT] Status publish failed, state=%d\n", mqtt.state());
+      } else {
+        lastStatusPub = millis();
+      }
+    } else {
+      Serial.printf("[MQTT] Connect failed rc=%d; retry in 3s\n", mqtt.state());
+      delay(3000);
+    }
   }
 }
 
 void setup() {
   Serial.begin(115200);
+  WiFi.setAutoReconnect(true);
   pinMode(RELAY_PIN, OUTPUT);
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(RELAY_PIN, acState.isOn ? HIGH : LOW);
@@ -156,8 +205,28 @@ void setup() {
 }
 
 void loop() {
-  if (!mqtt.connected()) connectMQTT();
+  if (WiFi.status() != WL_CONNECTED) {
+    connectWiFi();
+  }
+  if (!mqtt.connected()) {
+    if (mqttWasConnected) {
+      Serial.printf("[MQTT] Disconnected state=%d\n", mqtt.state());
+      mqttWasConnected = false;
+    }
+    connectMQTT();
+  }
   mqtt.loop();
+
+  if (millis() - lastStatusPub >= STATUS_INTERVAL_MS) {
+    const char* onlineStatus =
+      "{\"status\":\"online\",\"deviceType\":\"hybrid\",\"deviceCode\":\"HVAC-01\"}";
+    if (mqtt.publish(statusTopic().c_str(), onlineStatus, false)) {
+      lastStatusPub = millis();
+      Serial.println("[MQTT] Online heartbeat published");
+    } else {
+      Serial.printf("[MQTT] Status heartbeat failed, state=%d\n", mqtt.state());
+    }
+  }
 
   // Update NTP time mỗi phút
   timeClient.update();
@@ -178,12 +247,12 @@ void loop() {
     // Telemetry: cả sensor data lẫn trạng thái điều khiển
     StaticJsonDocument<256> doc;
     doc["deviceCode"]  = DEVICE_CODE;
-    // Lấy UTC timestamp từ NTP
+    // Timestamp chỉ mang tính tham khảo; backend dùng thời gian nhận dữ liệu phía server.
     unsigned long epochTime = timeClient.getEpochTime();
     if (epochTime < 1000000000UL) {
       epochTime = (millis() / 1000) + 1609459200UL;
     }
-    doc["timestamp"]   = (epochTime - (7 * 3600)) * 1000UL;
+    doc["timestamp"]   = static_cast<uint64_t>(epochTime) * 1000ULL;
     doc["temperature"] = round(temp * 10.0) / 10.0;
     doc["humidity"]    = round(hum  * 10.0) / 10.0;
     JsonObject state   = doc.createNestedObject("_state");
@@ -194,7 +263,10 @@ void loop() {
 
     char payload[256];
     serializeJson(doc, payload);
-    mqtt.publish(telemetryTopic().c_str(), payload);
-    Serial.printf("[PUB] temp=%.1f hum=%.1f targetTemp=%.1f\n", temp, hum, acState.targetTemp);
+    if (mqtt.publish(telemetryTopic().c_str(), payload)) {
+      Serial.printf("[PUB] temp=%.1f hum=%.1f targetTemp=%.1f\n", temp, hum, acState.targetTemp);
+    } else {
+      Serial.printf("[MQTT] Telemetry publish failed, state=%d\n", mqtt.state());
+    }
   }
 }

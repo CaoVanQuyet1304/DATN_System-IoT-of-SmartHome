@@ -2,6 +2,7 @@ const mqtt = require("mqtt");
 const env = require("./backend/config/env");
 
 const topicRoot = env.mqtt.topicRoot;
+const statusHeartbeatIntervalMs = 20_000;
 
 const profiles = [
   {
@@ -11,7 +12,7 @@ const profiles = [
     description: "Trung tâm cảm biến chính cho phòng khách.",
     imageUrl: "https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=300",
     components: ["ESP32", "DHT22", "BH1750", "PIR"],
-    sensors: { temperature: { base: 60, var: 2 }, humidity: { base: 65, var: 10 }, lux: { base: 400, var: 100 }, motion: { base: 0, var: 1, type: 'binary' } }
+    sensors: { temperature: { base: 32, var: 3 }, humidity: { base: 45, var: 10 }, lux: { base: 400, var: 100 }, motion: { base: 0, var: 1, type: 'binary' } }
   },
   {
     deviceCode: "MULTI-02",
@@ -93,16 +94,6 @@ const profiles = [
     imageUrl: "https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&w=300",
     components: ["HC-SR04", "Wemos D1 Mini"],
     sensors: { water_level: { base: 75, var: 10 } }
-  },
-  {
-    deviceCode: "HVAC-01",
-    name: "Điều hòa thông minh",
-    deviceType: "hybrid",
-    description: "Điều hòa vừa đọc nhiệt độ phòng, vừa điều khiển được qua hệ thống.",
-    imageUrl: "https://images.unsplash.com/photo-1585336139118-ef6a67f08b79?auto=format&fit=crop&w=300",
-    components: ["ESP32", "DHT22", "IR Transmitter", "Temperature Sensor"],
-    sensors: { temperature: { base: 25, var: 3 }, humidity: { base: 60, var: 8 } },
-    state: { target_temp: 24, mode: "cool", fan_speed: 2 }
   },
   {
     deviceCode: "LIGHT-01",
@@ -266,11 +257,12 @@ function randomize(base, variance, type) {
 
 function createDeviceClient(profile) {
   const metadata = buildMetadata(profile);
+  let heartbeatTimer;
   const client = mqtt.connect(env.mqtt.brokerUrl, {
     clientId: `sim-${profile.deviceCode}`,
     username: env.mqtt.username || undefined,
     password: env.mqtt.password || undefined,
-    reconnectPeriod: 5000,
+    reconnectPeriod: 10000,
     will: {
       topic: `${topicRoot}/devices/${profile.deviceCode}/status`,
       payload: JSON.stringify({
@@ -287,17 +279,24 @@ function createDeviceClient(profile) {
   client.on("connect", () => {
     console.log(`[SIM] ${profile.deviceCode} (${profile.deviceType}) connected`);
     client.subscribe(`${topicRoot}/devices/${profile.deviceCode}/commands`);
-    client.publish(
-      `${topicRoot}/devices/${profile.deviceCode}/status`,
-      JSON.stringify({
-        status: "online",
-        deviceType: profile.deviceType,
-        components: metadata,
-        timestamp: new Date().toISOString()
-      }),
-      { qos: 1, retain: true }
-    );
+    const publishOnlineStatus = () => {
+      client.publish(
+        `${topicRoot}/devices/${profile.deviceCode}/status`,
+        JSON.stringify({
+          status: "online",
+          deviceType: profile.deviceType,
+          components: metadata,
+          timestamp: new Date().toISOString()
+        }),
+        { qos: 1, retain: true }
+      );
+    };
+    publishOnlineStatus();
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = setInterval(publishOnlineStatus, statusHeartbeatIntervalMs);
   });
+
+  client.on("close", () => clearInterval(heartbeatTimer));
 
   client.on("message", (topic, message) => {
     try {
@@ -361,13 +360,43 @@ function createDeviceClient(profile) {
     }, initialDelay);
   }
 
-  clients.push(client);
+  clients.push({ client, profile, metadata });
 }
 
 profiles.forEach(createDeviceClient);
 
 process.on("SIGINT", () => {
   console.log("\n[SIM] Đang tắt máy giả lập...");
-  clients.forEach(c => c.end());
-  setTimeout(() => process.exit(0), 1000);
+  const shutdownTimeout = setTimeout(() => {
+    console.error("[SIM] Không thể xác nhận ngắt kết nối MQTT đúng hạn.");
+    clients.forEach(({ client }) => client.end(true));
+    process.exit(1);
+  }, 5000);
+
+  Promise.all(clients.map(({ client, profile, metadata }) => new Promise((resolve) => {
+    if (!client.connected) {
+      client.end(true, {}, resolve);
+      return;
+    }
+
+    client.publish(
+      `${topicRoot}/devices/${profile.deviceCode}/status`,
+      JSON.stringify({
+        status: "offline",
+        deviceType: profile.deviceType,
+        components: metadata,
+        timestamp: new Date().toISOString()
+      }),
+      { qos: 1, retain: true },
+      (error) => {
+        if (error) {
+          console.error(`[SIM] Không gửi được trạng thái offline cho ${profile.deviceCode}:`, error.message);
+        }
+        client.end(false, {}, resolve);
+      }
+    );
+  }))).then(() => {
+    clearTimeout(shutdownTimeout);
+    process.exit(0);
+  });
 });

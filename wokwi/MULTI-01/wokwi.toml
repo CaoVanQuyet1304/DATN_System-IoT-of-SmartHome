@@ -1,4 +1,4 @@
 [wokwi]
 version = 1
-firmware = "build/esp32.esp32.esp32/MULTI-01.ino.bin"
-elf = "build/esp32.esp32.esp32/MULTI-01.ino.elf"
+firmware = "build/MULTI-01.ino.bin"
+elf = "build/MULTI-01.ino.elf"

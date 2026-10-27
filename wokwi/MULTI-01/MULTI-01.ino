@@ -24,7 +24,7 @@ const char* WIFI_SSID     = "Wokwi-GUEST";
 const char* WIFI_PASSWORD = "";
 
 // ── MQTT Broker EMQX Cloud ──
-const char* MQTT_HOST     = "bdddc210.ala.asia-southeast1.emqxsl.com";
+const char* MQTT_HOST     = "w107cc9d.ala.asia-southeast1.emqxsl.com";
 const int   MQTT_PORT     = 8883;
 const char* MQTT_USER     = "cvquyet0103";
 const char* MQTT_PASS     = "123456";
@@ -77,8 +77,10 @@ void connectMQTT() {
     if (mqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASS)) {
       Serial.println(" connected");
       // Publish trạng thái online
-      mqttClient.publish(statusTopic().c_str(),
-        "{\"isOnline\":true,\"deviceCode\":\"MULTI-01\"}", true);
+      if (!mqttClient.publish(statusTopic().c_str(),
+        "{\"status\":\"online\",\"deviceType\":\"sensor_node\",\"deviceCode\":\"MULTI-01\"}", true)) {
+        Serial.printf("[MQTT] Status publish failed, state=%d\n", mqttClient.state());
+      }
     } else {
       Serial.printf(" failed rc=%d, retry in 5s\n", mqttClient.state());
       delay(5000);
@@ -115,6 +117,8 @@ void publishTelemetry() {
   if (mqttClient.publish(telemetryTopic().c_str(), payload)) {
     Serial.printf("[MQTT] Published: temp=%.1f°C hum=%.1f%% motion=%d\n",
                   temp, hum, motion);
+  } else {
+    Serial.printf("[MQTT] Telemetry publish failed, state=%d\n", mqttClient.state());
   }
 }
 

@@ -14,7 +14,7 @@
 
 const char* WIFI_SSID   = "Wokwi-GUEST";
 const char* WIFI_PASS   = "";
-const char* MQTT_HOST   = "bdddc210.ala.asia-southeast1.emqxsl.com";
+const char* MQTT_HOST   = "w107cc9d.ala.asia-southeast1.emqxsl.com";
 const int   MQTT_PORT   = 8883;
 const char* MQTT_USER   = "cvquyet0103";
 const char* MQTT_PASS   = "123456";
@@ -27,7 +27,7 @@ const char* TOPIC_ROOT  = "iot-monitor";
 #define DHT_TYPE  DHT22
 #define LED_PIN   2
 
-#define PUBLISH_INTERVAL_MS 240000UL  // 4 phút
+#define PUBLISH_INTERVAL_MS 5000UL  // 5 giây để kiểm tra nhanh trong demo
 
 DHT dht(DHT_PIN, DHT_TYPE);
 WiFiClientSecure wifiClient;
@@ -58,8 +58,14 @@ void connectMQTT() {
     if (mqtt.connect(cid.c_str(), MQTT_USER, MQTT_PASS)) {
       Serial.println("[MQTT] Connected");
       String statusTopic = String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/status";
-      mqtt.publish(statusTopic.c_str(), "{\"isOnline\":true}", true);
-    } else { delay(3000); }
+      if (!mqtt.publish(statusTopic.c_str(),
+        "{\"status\":\"online\",\"deviceType\":\"sensor_node\",\"deviceCode\":\"AIR-01\"}", true)) {
+        Serial.printf("[MQTT] Status publish failed, state=%d\n", mqtt.state());
+      }
+    } else {
+      Serial.printf("[MQTT] Connect failed rc=%d; retry in 3s\n", mqtt.state());
+      delay(3000);
+    }
   }
 }
 
@@ -113,7 +119,10 @@ void loop() {
     serializeJson(doc, payload);
 
     String topic = String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/telemetry";
-    mqtt.publish(topic.c_str(), payload);
-    Serial.printf("[PUB] smoke=%.1f gas=%.1f temp=%.1f\n", smokePpm, gasPpm, temp);
+    if (mqtt.publish(topic.c_str(), payload)) {
+      Serial.printf("[PUB] smoke=%.1f gas=%.1f temp=%.1f\n", smokePpm, gasPpm, temp);
+    } else {
+      Serial.printf("[MQTT] Telemetry publish failed, state=%d\n", mqtt.state());
+    }
   }
 }

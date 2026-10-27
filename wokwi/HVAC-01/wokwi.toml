@@ -1,5 +1,4 @@
 [wokwi]
 version = 1
-firmware = "build/esp32.esp32.esp32/HVAC-01.ino.bin"
-elf = "build/esp32.esp32.esp32/HVAC-01.ino.elf"
-
+firmware = "build/HVAC-01.ino.bin"
+elf = "build/HVAC-01.ino.elf"
