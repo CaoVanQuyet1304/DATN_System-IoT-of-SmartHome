@@ -5,6 +5,11 @@ const { sendAlertNotification } = require("./telegramService");
 const { getEffectiveSettings } = require("./settingsService");
 const env = require("../config/env");
 const { enqueueEmailJobForAlert } = require("./emailQueueService");
+const {
+  buildDefaultAlertMessage,
+  formatAlertNotification,
+  formatAlertSubject
+} = require("./alertNotificationFormatter");
 
 function toNumber(value) {
   return Number(value);
@@ -55,7 +60,14 @@ function buildAlertMessage(device, rule, sensorValue) {
       .replace(/\{severity\}/g, String(rule.severity));
   }
 
-  return `[${String(rule.severity).toUpperCase()}] ${device.name}: ${rule.sensorType}=${sensorValue} ${rule.operator} ${rule.threshold}`;
+  return buildDefaultAlertMessage({
+    deviceName: device.name,
+    device: device.toJSON ? device.toJSON() : device,
+    sensorType: rule.sensorType,
+    sensorValue,
+    threshold: rule.threshold,
+    operator: rule.operator
+  });
 }
 
 async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date()) {
@@ -103,6 +115,20 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
       continue;
     }
 
+    const alertPayload = {
+      deviceName: device.name,
+      deviceCode: device.deviceCode,
+      device,
+      location: device.location,
+      severity: rule.severity,
+      alertType: rule.alertType || rule.sensorType,
+      sensorType: rule.sensorType,
+      sensorValue: numericValue,
+      threshold: Number(rule.threshold),
+      operator: rule.operator,
+      triggeredAt: receivedAt
+    };
+
     const alert = await Alert.create({
       deviceId: device.id,
       alertType: rule.sensorType,
@@ -121,16 +147,8 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
     let telegramSent = false;
     if (settings.effective.telegramEnabled) {
       telegramSent = await sendAlertNotification({
-        deviceName: device.name,
-        location: device.location,
-        severity: rule.severity,
-        alertType: rule.alertType || rule.sensorType,
-        sensorType: rule.sensorType,
-        sensorValue: numericValue,
-        threshold: Number(rule.threshold),
-        operator: rule.operator,
-        message: alert.message,
-        triggeredAt: new Date(receivedAt).toLocaleString("vi-VN")
+        ...alertPayload,
+        message: alert.message
       });
     }
 
@@ -142,8 +160,11 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
     if (env.email?.to && env.email?.from) {
       await enqueueEmailJobForAlert(alert, {
         toEmail: env.email.to,
-        subject: `Cảnh báo ${rule.sensorType} (${rule.severity.toUpperCase()}) - ${device.name}`,
-        body: `${alert.message}\n\nThiết bị: ${device.name}\nVị trí: ${device.location || "Chưa cập nhật"}\nThời gian: ${receivedAt.toLocaleString("vi-VN")}\n`
+        subject: formatAlertSubject(alertPayload),
+        body: formatAlertNotification({
+          ...alertPayload,
+          message: alert.message
+        })
       });
     }
 

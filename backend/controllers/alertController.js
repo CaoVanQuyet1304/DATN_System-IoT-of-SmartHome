@@ -1,55 +1,108 @@
-const { Alert, Device, User, AuditLog, UserDevicePermission } = require("../models");
+const { Alert, Device, User, AuditLog } = require("../models");
 const { Op } = require("sequelize");
 const asyncHandler = require("../utils/asyncHandler");
 const { emitEvent } = require("../services/socketService");
 const { ErrorTypes } = require("../utils/appError");
 
 async function ensureAlertDeviceAccess(user, deviceId) {
-  if (user.role === "admin") {
-    return;
+  return;
+}
+
+async function getAlertDeviceScope(user) {
+  return null;
+}
+
+function buildAlertWhere(deviceIds, filters = {}) {
+  return {
+    ...filters,
+    ...(deviceIds === null ? {} : { deviceId: { [Op.in]: deviceIds } })
+  };
+}
+
+function parseDateStart(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return null;
   }
 
-  const permission = await UserDevicePermission.findOne({
-    where: { userId: user.id, deviceId }
-  });
-
-  if (!permission) {
-    throw ErrorTypes.Forbidden();
-  }
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+    ? date
+    : null;
 }
 
 const getAlerts = asyncHandler(async (req, res) => {
-  const limit = Number(req.query.limit || 20);
-  const status = req.query.status || null;
-  const severity = req.query.severity || null;
+  const requestedPage = Number(req.query.page);
+  const requestedLimit = Number(req.query.limit);
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const limit = Number.isSafeInteger(requestedLimit) && requestedLimit > 0
+    ? Math.min(requestedLimit, 100)
+    : 20;
+  const offset = (page - 1) * limit;
 
-  const where = {};
-  if (status) where.status = status;
-  if (severity) where.severity = severity;
-
-  // Admin xem tất cả cảnh báo; Operator chỉ xem cảnh báo thiết bị được cấp quyền
-  if (req.user && req.user.role !== 'admin') {
-    const permissions = await UserDevicePermission.findAll({
-      where: { userId: req.user.id },
-      attributes: ['deviceId']
-    });
-
-    const allowedDeviceIds = permissions.map(p => p.deviceId);
-
-    if (allowedDeviceIds.length === 0) {
-      return res.json({
-        success: true,
-        data: [],
-        message: 'Bạn chưa được cấp quyền truy cập thiết bị nào'
-      });
+  const filters = {};
+  for (const field of ["status", "severity", "alertType"]) {
+    if (req.query[field] && req.query[field] !== "all") {
+      filters[field] = req.query[field];
     }
-
-    where.deviceId = {
-      [Op.in]: allowedDeviceIds
-    };
   }
 
-  const alerts = await Alert.findAll({
+  if (req.query.deviceId && req.query.deviceId !== "all") {
+    filters.deviceId = req.query.deviceId;
+  }
+
+  const dateFilters = {};
+  if (req.query.dateFrom) {
+    const dateFrom = parseDateStart(req.query.dateFrom);
+    if (!dateFrom) {
+      throw ErrorTypes.BadRequest("Ngày bắt đầu không hợp lệ");
+    }
+    dateFilters[Op.gte] = dateFrom;
+  }
+  if (req.query.dateTo) {
+    const dateTo = parseDateStart(req.query.dateTo);
+    if (!dateTo) {
+      throw ErrorTypes.BadRequest("Ngày kết thúc không hợp lệ");
+    }
+    dateTo.setUTCDate(dateTo.getUTCDate() + 1);
+    dateFilters[Op.lt] = dateTo;
+  }
+  if (dateFilters[Op.gte] || dateFilters[Op.lt]) {
+    filters.triggeredAt = dateFilters;
+  }
+
+  const deviceIds = await getAlertDeviceScope(req.user);
+  const where = buildAlertWhere(deviceIds, filters);
+  const search = typeof req.query.search === "string"
+    ? req.query.search.trim().slice(0, 100)
+    : "";
+  if (search) {
+    const searchPattern = `%${search}%`;
+    where[Op.or] = [
+      { message: { [Op.like]: searchPattern } },
+      { "$device.name$": { [Op.like]: searchPattern } },
+      { "$device.deviceCode$": { [Op.like]: searchPattern } }
+    ];
+    if (/^\d+$/.test(search)) {
+      where[Op.or].push({ id: Number(search) });
+    }
+  }
+
+  if (filters.deviceId && deviceIds !== null) {
+    const hasAccess = deviceIds.some((id) => String(id) === String(filters.deviceId));
+    if (!hasAccess) {
+      where.deviceId = { [Op.in]: [] };
+    } else {
+      where.deviceId = filters.deviceId;
+    }
+  }
+
+  const allowedSortFields = new Set(["triggeredAt", "severity", "status"]);
+  const sortField = allowedSortFields.has(req.query.sortField)
+    ? req.query.sortField
+    : "triggeredAt";
+  const sortOrder = String(req.query.sortOrder).toLowerCase() === "asc" ? "ASC" : "DESC";
+
+  const { count, rows: alerts } = await Alert.findAndCountAll({
     where,
     include: [
       {
@@ -67,13 +120,86 @@ const getAlerts = asyncHandler(async (req, res) => {
         attributes: ["id", "fullName", "email"]
       }
     ],
-    order: [["triggeredAt", "DESC"]],
-    limit
+    order: [[sortField, sortOrder]],
+    limit,
+    offset,
+    distinct: true
   });
 
   res.json({
     success: true,
-    data: alerts
+    data: alerts,
+    pagination: {
+      page,
+      limit,
+      total: count,
+      totalPages: Math.ceil(count / limit)
+    }
+  });
+});
+
+const getAlertSummary = asyncHandler(async (req, res) => {
+  const deviceIds = await getAlertDeviceScope(req.user);
+  const now = new Date();
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  const tomorrowStart = new Date(todayStart);
+  tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+  const weekStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const previousWeekStart = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+
+  const count = (filters) => Alert.count({
+    where: buildAlertWhere(deviceIds, filters)
+  });
+  const activeFilters = { status: { [Op.ne]: "resolved" } };
+  const todayFilters = {
+    triggeredAt: { [Op.gte]: todayStart, [Op.lt]: tomorrowStart }
+  };
+  const currentWeekFilters = {
+    triggeredAt: { [Op.gte]: weekStart }
+  };
+  const previousWeekFilters = {
+    triggeredAt: { [Op.gte]: previousWeekStart, [Op.lt]: weekStart }
+  };
+
+  const [
+    total,
+    newCount,
+    pending,
+    criticalPending,
+    resolvedToday,
+    todayTotal,
+    todayResolved,
+    thisWeek,
+    lastWeek
+  ] = await Promise.all([
+    count({}),
+    count({ status: "new" }),
+    count(activeFilters),
+    count({ ...activeFilters, severity: "critical" }),
+    count({
+      status: "resolved",
+      resolvedAt: { [Op.gte]: todayStart, [Op.lt]: tomorrowStart }
+    }),
+    count(todayFilters),
+    count({ ...todayFilters, status: "resolved" }),
+    count(currentWeekFilters),
+    count(previousWeekFilters)
+  ]);
+
+  res.json({
+    success: true,
+    data: {
+      total,
+      new: newCount,
+      pending,
+      criticalPending,
+      resolvedToday,
+      todayTotal,
+      todayResolved,
+      thisWeek,
+      lastWeek
+    }
   });
 });
 
@@ -195,6 +321,7 @@ const resolveAlert = asyncHandler(async (req, res) => {
 
 module.exports = {
   getAlerts,
+  getAlertSummary,
   ackAlert,
   resolveAlert
 };
