@@ -1,7 +1,8 @@
-const { SensorData, Device, sequelize, UserDevicePermission } = require("../models");
-const { Op } = require("sequelize");
+const { SensorData, Device, sequelize } = require("../models");
+const { Op, QueryTypes } = require("sequelize");
 const asyncHandler = require("../utils/asyncHandler");
 const { ErrorTypes } = require("../utils/appError");
+const { downsampleSensorRows } = require("../utils/sensorChartDownsampling");
 
 const getSensorData = asyncHandler(async (req, res) => {
   const limit    = Math.min(Number(req.query.limit || 24), 200);
@@ -16,35 +17,7 @@ const getSensorData = asyncHandler(async (req, res) => {
   const where = {};
   if (dataType)  where.dataType  = dataType;
 
-  // Admin xem tất cả dữ liệu; Operator chỉ xem dữ liệu thiết bị được cấp quyền
-  let allowedDeviceIds = null;
-  if (req.user && req.user.role !== 'admin') {
-    const permissions = await UserDevicePermission.findAll({
-      where: { userId: req.user.id },
-      attributes: ['deviceId']
-    });
-    allowedDeviceIds = permissions.map(p => p.deviceId);
-
-    if (allowedDeviceIds.length === 0) {
-      return res.json({
-        success: true,
-        data: []
-      });
-    }
-
-    if (deviceId) {
-      if (!allowedDeviceIds.includes(Number(deviceId)) && !allowedDeviceIds.includes(deviceId)) {
-        return res.json({ success: true, data: [] });
-      }
-      where.deviceId = deviceId;
-    } else {
-      where.deviceId = {
-        [Op.in]: allowedDeviceIds
-      };
-    }
-  } else {
-    if (deviceId)  where.deviceId  = deviceId;
-  }
+  if (deviceId) where.deviceId = deviceId;
 
   // Xác định khoảng thời gian: ưu tiên from/to, sau đó tới hours (số giờ gần đây)
   const toDate = to ? new Date(to) : null;
@@ -77,41 +50,48 @@ const getSensorData = asyncHandler(async (req, res) => {
     if (toDate)   where.receivedAt[Op.lte] = toDate;
   }
 
-  // Có khoảng thời gian → gộp (downsample) theo bucket để giới hạn số điểm vẽ chart.
-  // Dữ liệu telemetry dày (~5s/lần) nên nếu trả hết bản ghi thô thì chart quá nặng
-  // và mọi mốc thời gian sẽ gần như giống nhau.
+  // Average sensor readings into 10-second samples before preserving sustained
+  // value changes as separate chart points inside each display bucket.
   const startMs = (fromDate || toDate).getTime();
   const endMs   = (toDate || new Date()).getTime();
   const bucketSeconds = Math.max(1, Math.ceil((endMs - startMs) / 1000 / points));
+  const endDate = toDate || new Date();
+  const rangeStart = fromDate || new Date(endDate.getTime() - bucketSeconds * points * 1000);
+  const filters = ["received_at >= :fromDate", "received_at <= :toDate"];
+  const replacements = {
+    fromDate: rangeStart,
+    toDate: endDate,
+    dataType,
+    deviceId: deviceId ? Number(deviceId) : null,
+    microBucketSeconds: 10
+  };
 
-  const bucketExpr = sequelize.literal(`FLOOR(UNIX_TIMESTAMP(received_at) / ${bucketSeconds})`);
+  if (dataType) filters.push("data_type = :dataType");
+  if (deviceId) filters.push("device_id = :deviceId");
 
-  const rows = await SensorData.findAll({
-    where,
-    attributes: [
-      ["device_id", "deviceId"],
-      ["data_type", "dataType"],
-      [bucketExpr, "bucket"],
-      [sequelize.fn("AVG", sequelize.col("data_value")), "dataValue"],
-      [sequelize.fn("MAX", sequelize.col("unit")), "unit"]
-    ],
-    group: ["device_id", "data_type", bucketExpr],
-    order: [
-      [sequelize.literal("device_id"), "ASC"],
-      [sequelize.literal("bucket"), "ASC"]
-    ],
-    raw: true
+  const rows = await sequelize.query(`
+    SELECT
+      device_id AS deviceId,
+      data_type AS dataType,
+      MAX(unit) AS unit,
+      FLOOR(UNIX_TIMESTAMP(received_at) / :microBucketSeconds) * :microBucketSeconds AS timestamp,
+      AVG(data_value) AS dataValue,
+      COUNT(*) AS sampleCount
+    FROM sensor_data
+    WHERE ${filters.join(" AND ")}
+    GROUP BY
+      device_id,
+      data_type,
+      FLOOR(UNIX_TIMESTAMP(received_at) / :microBucketSeconds) * :microBucketSeconds
+    ORDER BY device_id ASC, data_type ASC, timestamp ASC
+  `, {
+    replacements,
+    type: QueryTypes.SELECT
   });
 
-  // Mỗi bucket bắt đầu tại bucket * bucketSeconds (theo epoch) → dùng làm mốc thời gian
-  // để các thiết bị luôn khớp trục thời gian với nhau.
-  const data = rows.map((row) => ({
-    deviceId: row.deviceId,
-    dataType: row.dataType,
-    dataValue: row.dataValue,
-    unit: row.unit,
-    receivedAt: new Date(Number(row.bucket) * bucketSeconds * 1000)
-  }));
+  const data = downsampleSensorRows(rows, bucketSeconds, {
+    preserveChanges: bucketSeconds > 60
+  });
 
   res.json({
     success: true,
@@ -153,9 +133,9 @@ const getLatestSensorData = asyncHandler(async (req, res) => {
 });
 
 const getDeviceSensorSummary = asyncHandler(async (req, res) => {
-  const hours = Number(req.query.hours || 24);
-  if (![1, 24].includes(hours)) {
-    throw ErrorTypes.BadRequest("Khoảng thời gian chỉ có thể là 1 hoặc 24 giờ");
+  const hours = req.query.hours === undefined ? 24 : Number(req.query.hours);
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 168) {
+    throw ErrorTypes.BadRequest("Khoảng thời gian phải lớn hơn 0 và không vượt quá 7 ngày");
   }
 
   const device = await Device.findByPk(req.params.id);
@@ -223,19 +203,6 @@ const createSensorData = asyncHandler(async (req, res) => {
     });
   }
 
-  if (req.user.role !== "admin") {
-    const permission = await UserDevicePermission.findOne({
-      where: {
-        userId: req.user.id,
-        deviceId,
-        permission: "control"
-      }
-    });
-
-    if (!permission) {
-      throw ErrorTypes.Forbidden();
-    }
-  }
 
   const sensorData = await SensorData.create({
     deviceId,

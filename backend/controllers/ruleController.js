@@ -1,5 +1,34 @@
-const { Rule, Device, AuditLog } = require("../models");
+const { Rule, Device, SensorData, AuditLog } = require("../models");
 const asyncHandler = require("../utils/asyncHandler");
+const { ErrorTypes } = require("../utils/appError");
+const { getDeclaredSensorTypes, hasActuators } = require("../utils/deviceAutomation");
+const { resetRuleState } = require("../services/automationService");
+
+async function validateRuleDevices(triggerDeviceId, triggerDataType, actionDeviceId) {
+  const [triggerDevice, actionDevice] = await Promise.all([
+    Device.findByPk(triggerDeviceId),
+    Device.findByPk(actionDeviceId)
+  ]);
+
+  if (!triggerDevice) {
+    throw ErrorTypes.BadRequest("Không tìm thấy thiết bị cảm biến kích hoạt");
+  }
+  if (!actionDevice || !hasActuators(actionDevice)) {
+    throw ErrorTypes.BadRequest("Thiết bị thực hiện phải là thiết bị chấp hành có thể nhận lệnh");
+  }
+
+  const declaredTypes = getDeclaredSensorTypes(triggerDevice);
+  const isDeclaredSensor = declaredTypes.includes(triggerDataType);
+  if (!isDeclaredSensor) {
+    const storedSensorData = await SensorData.findOne({
+      where: { deviceId: triggerDeviceId, dataType: triggerDataType },
+      attributes: ["id"]
+    });
+    if (!storedSensorData) {
+      throw ErrorTypes.BadRequest("Loại dữ liệu kích hoạt không có trên thiết bị cảm biến đã chọn");
+    }
+  }
+}
 
 const getRules = asyncHandler(async (req, res) => {
   const rules = await Rule.findAll({
@@ -13,17 +42,12 @@ const getRules = asyncHandler(async (req, res) => {
 });
 
 const createRule = asyncHandler(async (req, res) => {
-  // Validate that both devices exist
-  const triggerDevice = await Device.findByPk(req.body.triggerDeviceId);
-  const actionDevice = await Device.findByPk(req.body.actionDeviceId);
-  
-  if (!triggerDevice || !actionDevice) {
-    return res.status(400).json({ 
-      success: false, 
-      message: "Trigger or action device not found" 
-    });
-  }
-  
+  await validateRuleDevices(
+    req.body.triggerDeviceId,
+    req.body.triggerDataType,
+    req.body.actionDeviceId
+  );
+
   const rule = await Rule.create(req.body);
   
   // Audit log
@@ -52,16 +76,15 @@ const updateRule = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: "Rule not found" });
   }
   
-  // Validate devices if they're being changed
-  if (req.body.actionDeviceId && req.body.actionDeviceId !== rule.actionDeviceId) {
-    const actionDevice = await Device.findByPk(req.body.actionDeviceId);
-    if (!actionDevice) {
-      return res.status(400).json({ success: false, message: "Action device not found" });
-    }
-  }
-  
+  await validateRuleDevices(
+    req.body.triggerDeviceId ?? rule.triggerDeviceId,
+    req.body.triggerDataType ?? rule.triggerDataType,
+    req.body.actionDeviceId ?? rule.actionDeviceId
+  );
+
   const oldName = rule.name;
   await rule.update(req.body);
+  resetRuleState(rule.id);
   
   // Audit log
   if (AuditLog && req.user) {
@@ -91,6 +114,7 @@ const deleteRule = asyncHandler(async (req, res) => {
   
   const ruleInfo = { ruleName: rule.name, ruleId: rule.id };
   await rule.destroy();
+  resetRuleState(rule.id);
   
   // Audit log
   if (AuditLog && req.user) {

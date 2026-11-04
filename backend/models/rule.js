@@ -48,6 +48,23 @@ module.exports = (sequelize) => {
       type: DataTypes.BOOLEAN,
       defaultValue: true,
       field: "is_active"
+    },
+    isOneTime: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: "is_one_time"
+    },
+    executionCount: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 0,
+      field: "execution_count"
+    },
+    lastExecutedAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      field: "last_executed_at"
     }
   }, {
     tableName: "rules",
