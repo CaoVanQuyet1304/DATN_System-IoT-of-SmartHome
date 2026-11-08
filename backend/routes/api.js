@@ -27,7 +27,7 @@ const {
   toggleDeviceActive,
   toggleDeviceConnection
 } = require("../controllers/deviceController");
-const { getAlerts, ackAlert, resolveAlert } = require("../controllers/alertController");
+const { getAlerts, getAlertSummary, ackAlert, resolveAlert } = require("../controllers/alertController");
 const { getDashboardSummary } = require("../controllers/dashboardController");
 const { getSensorData, getLatestSensorData, getDeviceSensorSummary, createSensorData } = require("../controllers/sensorDataController");
 const { getRules, createRule, deleteRule, updateRule } = require("../controllers/ruleController");
@@ -104,6 +104,7 @@ router.post("/permissions/grant-group", auth("admin"), grantDeviceGroupPermissio
 router.post("/permissions/revoke-group", auth("admin"), revokeDeviceGroupPermission);
 
 router.get("/alerts", getAlerts);
+router.get("/alerts/summary", getAlertSummary);
 router.put("/alerts/:id/ack", ackAlert);
 router.put("/alerts/:id/resolve", resolveAlert);
 router.get("/sensor-data", getSensorData);
@@ -122,12 +123,8 @@ router.post("/permissions/revoke", auth("admin"), revokeDevicePermission);
 router.get("/audit-logs", auth("admin"), getAuditLogs);
 
 // Get current user's device permissions
-router.get("/users/me/permissions", auth("operator"), async (req, res) => {
-  const { UserDevicePermission } = require("../models");
-  const permissions = await UserDevicePermission.findAll({
-    where: { userId: req.user.id }
-  });
-  res.json({ success: true, data: permissions });
+router.get("/users/me/permissions", auth("user"), async (req, res) => {
+  res.json({ success: true, data: [] });
 });
 
 // Admin only

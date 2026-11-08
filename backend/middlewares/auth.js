@@ -18,7 +18,7 @@ const auth = (role) => {
         return res.status(401).json({ success: false, message: "Không tìm thấy người dùng" });
       }
 
-      const roleLevel = { operator: 1, admin: 2 };
+      const roleLevel = { user: 1, admin: 2 };
       if (!roleLevel[user.role]) {
         return res.status(403).json({ success: false, message: "Vai trò không hợp lệ" });
       }

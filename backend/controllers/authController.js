@@ -3,6 +3,25 @@ const { User, AuditLog } = require("../models");
 const env = require("../config/env");
 const asyncHandler = require("../utils/asyncHandler");
 
+function serializeUserProfile(user) {
+  const record = typeof user.get === "function" ? user.get({ plain: true }) : user;
+  return {
+    id: record.id,
+    email: record.email,
+    fullName: record.fullName ?? record.full_name ?? "",
+    phone: record.phone ?? "",
+    department: record.department ?? "",
+    avatar: record.avatar ?? "",
+    role: record.role,
+    isActive: record.isActive ?? record.is_active ?? null,
+    lastActivity: record.lastActivity ?? record.last_activity ?? null,
+    lastLoginAt: record.lastLoginAt ?? record.last_login_at ?? null,
+    lastLoginIp: record.lastLoginIp ?? record.lastLoginIP ?? record.last_login_ip ?? null,
+    createdAt: record.createdAt ?? record.created_at ?? null,
+    updatedAt: record.updatedAt ?? record.updated_at ?? null
+  };
+}
+
 /**
  * Đăng nhập
  * POST /api/auth/login
@@ -219,7 +238,7 @@ const register = asyncHandler(async (req, res) => {
       password,
       full_name: fullName,
       fullName: fullName,
-      role: "operator",
+      role: "user",
       is_active: 1
     });
 
@@ -256,16 +275,7 @@ const getProfile = asyncHandler(async (req, res) => {
 
   res.json({
     success: true,
-    data: {
-      id: user.id,
-      email: user.email,
-      fullName: user.full_name || user.fullName,
-      role: user.role,
-      isActive: user.is_active || user.isActive,
-      createdAt: user.created_at || user.createdAt,
-      lastLoginAt: user.last_login_at || user.lastLoginAt,
-      lastLoginIP: user.last_login_ip || user.lastLoginIp
-    }
+    data: serializeUserProfile(user)
   });
 });
 
@@ -274,23 +284,7 @@ const getProfile = asyncHandler(async (req, res) => {
  * PUT /api/auth/profile
  */
 const updateProfile = asyncHandler(async (req, res) => {
-  const { fullName } = req.body;
   const userId = req.user.id;
-
-  if (!fullName || fullName.length < 2) {
-    return res.status(400).json({
-      success: false,
-      message: "Họ tên phải có ít nhất 2 ký tự"
-    });
-  }
-
-  if (fullName.length > 100) {
-    return res.status(400).json({
-      success: false,
-      message: "Họ tên không được vượt quá 100 ký tự"
-    });
-  }
-
   const user = await User.findByPk(userId);
   if (!user) {
     return res.status(404).json({
@@ -299,20 +293,78 @@ const updateProfile = asyncHandler(async (req, res) => {
     });
   }
 
-  await user.update({
-    full_name: fullName,
-    fullName: fullName
-  });
+  const current = serializeUserProfile(user);
+  const body = req.body || {};
+  const profile = {
+    fullName: body.fullName === undefined ? current.fullName : String(body.fullName ?? "").trim(),
+    email: body.email === undefined ? current.email : String(body.email ?? "").trim().toLowerCase(),
+    phone: body.phone === undefined ? current.phone : String(body.phone ?? "").trim(),
+    department: body.department === undefined ? current.department : String(body.department ?? "").trim(),
+    avatar: body.avatar === undefined ? current.avatar : String(body.avatar ?? "").trim()
+  };
+
+  if (profile.fullName.length < 2 || profile.fullName.length > 100) {
+    return res.status(400).json({
+      success: false,
+      message: "Họ tên phải có từ 2 đến 100 ký tự."
+    });
+  }
+  if (profile.email.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email)) {
+    return res.status(400).json({
+      success: false,
+      message: "Email không hợp lệ hoặc vượt quá 100 ký tự."
+    });
+  }
+  if (profile.phone && (profile.phone.length > 20 || !/^\+?[0-9\s().-]{7,20}$/.test(profile.phone))) {
+    return res.status(400).json({
+      success: false,
+      message: "Số điện thoại phải có định dạng hợp lệ và không quá 20 ký tự."
+    });
+  }
+  if (profile.department.length > 100) {
+    return res.status(400).json({
+      success: false,
+      message: "Phòng ban không được vượt quá 100 ký tự."
+    });
+  }
+  if (profile.avatar.length > 255) {
+    return res.status(400).json({
+      success: false,
+      message: "Đường dẫn ảnh không được vượt quá 255 ký tự."
+    });
+  }
+  if (body.avatar !== undefined && profile.avatar) {
+    let avatarUrl;
+    try {
+      avatarUrl = new URL(profile.avatar);
+    } catch {
+      return res.status(400).json({
+        success: false,
+        message: "Đường dẫn ảnh phải là URL http:// hoặc https:// hợp lệ."
+      });
+    }
+    if (!["http:", "https:"].includes(avatarUrl.protocol)) {
+      return res.status(400).json({
+        success: false,
+        message: "Đường dẫn ảnh chỉ được sử dụng giao thức http:// hoặc https://."
+      });
+    }
+  }
+
+  const duplicateEmail = await User.findOne({ where: { email: profile.email } });
+  if (duplicateEmail && Number(duplicateEmail.id) !== Number(user.id)) {
+    return res.status(409).json({
+      success: false,
+      message: "Email này đã được sử dụng bởi tài khoản khác."
+    });
+  }
+
+  await user.update(profile);
 
   res.json({
     success: true,
     message: "Cập nhật thông tin thành công",
-    data: {
-      id: user.id,
-      email: user.email,
-      fullName: user.full_name || user.fullName,
-      role: user.role
-    }
+    data: serializeUserProfile(user)
   });
 });
 

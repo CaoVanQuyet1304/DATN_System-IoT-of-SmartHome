@@ -1,5 +1,5 @@
 let ioInstance;
-const { User, UserDevicePermission } = require("../models");
+const { User } = require("../models");
 
 function setSocketServer(io) {
   ioInstance = io;
@@ -25,7 +25,7 @@ function emitEvent(eventName, payload) {
     return;
   }
 
-  ioInstance.to(["role:admin", `device:${deviceId}`]).emit(eventName, payload);
+  ioInstance.to(["role:admin", "role:user"]).emit(eventName, payload);
 }
 
 async function refreshUserAccess(userId) {
@@ -36,33 +36,21 @@ async function refreshUserAccess(userId) {
   const userRoom = `user:${userId}`;
   try {
     const user = await User.findByPk(userId, { attributes: ["id", "role", "isActive"] });
-    if (!user || !user.isActive || !["admin", "operator"].includes(user.role)) {
+    if (!user || !user.isActive || !["admin", "user"].includes(user.role)) {
       ioInstance.in(userRoom).disconnectSockets(true);
       return;
     }
 
-    const permissions = user.role === "operator"
-      ? await UserDevicePermission.findAll({
-          where: { userId },
-          attributes: ["deviceId"]
-        })
-      : [];
     const sockets = await ioInstance.in(userRoom).fetchSockets();
 
     for (const socket of sockets) {
       for (const room of socket.rooms) {
-        if (room.startsWith("device:") || room === "role:admin") {
+        if (room === "role:admin" || room === "role:user") {
           await socket.leave(room);
         }
       }
 
-      if (user.role === "admin") {
-        await socket.join("role:admin");
-      } else {
-        for (const permission of permissions) {
-          await socket.join(`device:${permission.deviceId}`);
-        }
-      }
+      await socket.join(user.role === "admin" ? "role:admin" : "role:user");
     }
   } catch (error) {
     ioInstance.in(userRoom).disconnectSockets(true);

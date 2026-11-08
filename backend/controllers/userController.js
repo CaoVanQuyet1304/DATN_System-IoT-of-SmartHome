@@ -19,7 +19,7 @@ async function refreshConnectedUser(userId) {
  */
 const createUser = asyncHandler(async (req, res) => {
   const { email, password, fullName } = req.body;
-  const role = req.body.role || "operator";
+  const role = req.body.role || "user";
 
   if (!email || !password || !fullName) {
     return res.status(400).json({ success: false, message: "Thiếu thông tin bắt buộc" });
@@ -27,8 +27,8 @@ const createUser = asyncHandler(async (req, res) => {
   if (password.length < 6) {
     return res.status(400).json({ success: false, message: "Mật khẩu phải ít nhất 6 ký tự" });
   }
-  if (!["admin", "operator"].includes(role)) {
-    return res.status(400).json({ success: false, message: "Role không hợp lệ. Chỉ chấp nhận: admin, operator" });
+  if (!["admin", "user"].includes(role)) {
+    return res.status(400).json({ success: false, message: "Role không hợp lệ. Chỉ chấp nhận: admin, user" });
   }
   const existing = await User.findOne({ where: { email } });
   if (existing) {
@@ -177,8 +177,8 @@ const updateUserRole = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { role } = req.body;
 
-  if (!["admin", "operator"].includes(role)) {
-    throw ErrorTypes.BadRequest("Role không hợp lệ. Chỉ chấp nhận: admin, operator");
+  if (!["admin", "user"].includes(role)) {
+    throw ErrorTypes.BadRequest("Role không hợp lệ. Chỉ chấp nhận: admin, user");
   }
 
   const user = await User.findByPk(id);

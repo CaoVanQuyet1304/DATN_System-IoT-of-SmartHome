@@ -38,9 +38,9 @@ module.exports = (sequelize) => {
       allowNull: true
     },
     role: {
-      type: DataTypes.ENUM("admin", "operator"),
-      defaultValue: "operator",
-      comment: "admin: toàn quyền, operator: xem và điều khiển thiết bị được cấp quyền"
+      type: DataTypes.ENUM("admin", "user"),
+      defaultValue: "user",
+      comment: "admin: toàn quyền, user: người dùng hệ thống"
     },
     isActive: {
       type: DataTypes.BOOLEAN,
