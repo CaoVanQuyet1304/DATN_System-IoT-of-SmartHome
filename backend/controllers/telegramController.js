@@ -52,6 +52,7 @@ async function testTelegram(req, res) {
       deviceId: deviceInfo.id,
       deviceCode: deviceInfo.deviceCode,
       deviceName: deviceInfo.name,
+      device: deviceInfo,
       location: deviceInfo.location || "Chưa cập nhật",
       severity: "warning",
       alertType: sensorType,
@@ -59,8 +60,9 @@ async function testTelegram(req, res) {
       sensorValue: sensorValue,
       threshold: threshold,
       operator: ">=",
-      message: `Cảnh báo TEST: ${sensorType} vượt ngưỡng (${sensorValue}/${threshold})`,
-      triggeredAt: new Date().toLocaleString("vi-VN")
+      message: "Kiểm tra khả năng gửi thông báo Telegram.",
+      triggeredAt: new Date(),
+      isTest: true
     });
 
     if (result) {

@@ -1,39 +1,10 @@
-const { Alert, Device, SensorData, sequelize, UserDevicePermission } = require("../models");
+const { Alert, Device, SensorData, sequelize } = require("../models");
 const { Op } = require("sequelize");
 const asyncHandler = require("../utils/asyncHandler");
 
 const getDashboardSummary = asyncHandler(async (req, res) => {
-  // Admin xem tất cả thiết bị; Operator chỉ xem thiết bị được cấp quyền
-  let allowedDeviceIds = null;
-  if (req.user && req.user.role !== 'admin') {
-    const permissions = await UserDevicePermission.findAll({
-      where: { userId: req.user.id },
-      attributes: ['deviceId']
-    });
-    allowedDeviceIds = permissions.map(p => p.deviceId);
-
-    if (allowedDeviceIds.length === 0) {
-      return res.json({
-        success: true,
-        data: {
-          totalDevices: 0,
-          onlineDevices: 0,
-          offlineDevices: 0,
-          idleDevices: 0,
-          criticalAlerts: 0,
-          warningAlerts: 0,
-          infoAlerts: 0,
-          avgUptime: 0,
-          sensorStats: [],
-          recentAlerts: []
-        }
-      });
-    }
-  }
-
-  // Build where clause cho device
-  const deviceWhere = allowedDeviceIds ? { id: { [Op.in]: allowedDeviceIds } } : {};
-  const alertWhere = allowedDeviceIds ? { deviceId: { [Op.in]: allowedDeviceIds } } : {};
+  const deviceWhere = {};
+  const alertWhere = {};
 
   const [devices, latestAlerts, sensorStats, alertCounts] = await Promise.all([
     Device.findAll({ where: deviceWhere, order: [["name", "ASC"]] }),
@@ -44,7 +15,7 @@ const getDashboardSummary = asyncHandler(async (req, res) => {
       limit: 10
     }),
     SensorData.findAll({
-      where: allowedDeviceIds ? { deviceId: { [Op.in]: allowedDeviceIds } } : {},
+      where: {},
       attributes: [
         "dataType",
         [sequelize.fn("COUNT", sequelize.col("id")), "count"],

@@ -1,6 +1,22 @@
 const { Schedule, Device, AuditLog } = require("../models");
 const asyncHandler = require("../utils/asyncHandler");
+const { ErrorTypes } = require("../utils/appError");
 const { registerSchedule, removeSchedule } = require("../services/automationService");
+const cron = require("node-cron");
+
+async function validateScheduleInput(input, existingSchedule = null) {
+  const cronExpression = input.cronExpression ?? existingSchedule?.cronExpression;
+  const actionDeviceId = input.actionDeviceId ?? existingSchedule?.actionDeviceId;
+
+  if (!cronExpression || !cron.validate(cronExpression)) {
+    throw ErrorTypes.BadRequest("Biểu thức Cron không hợp lệ");
+  }
+
+  const device = await Device.findByPk(actionDeviceId);
+  if (!device) {
+    throw ErrorTypes.BadRequest("Không tìm thấy thiết bị thực hiện lịch trình");
+  }
+}
 
 const getSchedules = asyncHandler(async (req, res) => {
   const schedules = await Schedule.findAll({
@@ -11,8 +27,11 @@ const getSchedules = asyncHandler(async (req, res) => {
 });
 
 const createSchedule = asyncHandler(async (req, res) => {
+  await validateScheduleInput(req.body);
   const schedule = await Schedule.create(req.body);
-  registerSchedule(schedule);
+  if (schedule.isActive) {
+    registerSchedule(schedule);
+  }
   
   // Audit log
   if (AuditLog && req.user) {
@@ -42,12 +61,9 @@ const updateSchedule = asyncHandler(async (req, res) => {
   
   const oldName = schedule.name;
   const oldActive = schedule.isActive;
-  
-  // Remove old schedule
-  removeSchedule(schedule.id);
-  
-  // Update and re-register
+  await validateScheduleInput(req.body, schedule);
   await schedule.update(req.body);
+  removeSchedule(schedule.id);
   registerSchedule(schedule);
   
   // Audit log

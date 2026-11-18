@@ -1,4 +1,4 @@
-const { Device, SensorData, AuditLog, UserDevicePermission, DeviceGroup, DeviceGroupMember, sequelize } = require("../models");
+const { Device, SensorData, AuditLog, DeviceGroup, DeviceGroupMember, sequelize } = require("../models");
 const { Op } = require("sequelize");
 const asyncHandler = require("../utils/asyncHandler");
 const { mergeDeviceComponents } = require("../utils/deviceComponents");
@@ -34,40 +34,7 @@ function pickDevicePayload(payload = {}) {
 }
 
 const getDevices = asyncHandler(async (req, res) => {
-  // Admin xem tất cả thiết bị
-  if (req.user.role === 'admin') {
-    const devices = await Device.findAll({
-      include: [{ model: DeviceGroup, as: "groups", attributes: ["id", "name", "color", "icon", "parentId"], through: { attributes: [] } }],
-      order: [["name", "ASC"]]
-    });
-    return res.json({
-      success: true,
-      data: devices
-    });
-  }
-
-  // Operator chỉ xem thiết bị được cấp quyền
-  const permissions = await UserDevicePermission.findAll({
-    where: { userId: req.user.id },
-    attributes: ['deviceId']
-  });
-
-  const allowedDeviceIds = permissions.map(p => p.deviceId);
-
-  if (allowedDeviceIds.length === 0) {
-    return res.json({
-      success: true,
-      data: [],
-      message: 'Bạn chưa được cấp quyền truy cập thiết bị nào'
-    });
-  }
-
   const devices = await Device.findAll({
-    where: {
-      id: {
-        [Op.in]: allowedDeviceIds
-      }
-    },
     include: [{ model: DeviceGroup, as: "groups", attributes: ["id", "name", "color", "icon", "parentId"], through: { attributes: [] } }],
     order: [["name", "ASC"]]
   });
@@ -367,16 +334,12 @@ const toggleDeviceConnection = asyncHandler(async (req, res) => {
   }
 
   const newOnlineStatus = connect !== undefined ? connect : !device.isOnline;
-  // Khi ngắt kết nối thủ công, cũng set isActive = false để simulator không override
   const updateData = {
     isOnline: newOnlineStatus,
+    isActive: newOnlineStatus,
     lastStatus: newOnlineStatus ? 'online' : 'offline',
     lastSeenAt: newOnlineStatus ? new Date() : device.lastSeenAt
   };
-  
-  if (!newOnlineStatus) {
-    updateData.isActive = false;
-  }
   
   await device.update(updateData);
 

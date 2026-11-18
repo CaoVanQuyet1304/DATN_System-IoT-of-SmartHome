@@ -1,5 +1,6 @@
 const { Telegraf } = require("telegraf");
 const env = require("../config/env");
+const { formatAlertNotification } = require("./alertNotificationFormatter");
 
 let bot;
 
@@ -27,26 +28,14 @@ async function sendAlertNotification(alertPayload) {
   }
 
   try {
-    const measurementLabel = alertPayload.sensorType || alertPayload.alertType || "sensor";
-    const measurementValue =
-      alertPayload.sensorValue !== undefined ? alertPayload.sensorValue : alertPayload.temperature;
-    const caption = [
-      "🚨 CẢNH BÁO THIẾT BỊ",
-      `📟 Thiết bị: ${alertPayload.deviceName}`,
-      `📍 Vị trí: ${alertPayload.location || "Chưa cập nhật"}`,
-      `⚠️ Mức độ: ${alertPayload.severity.toUpperCase()}`,
-      `📈 ${measurementLabel}: ${measurementValue}`,
-      `🎯 Điều kiện: ${alertPayload.operator || ">="} ${alertPayload.threshold ?? "N/A"}`,
-      `📝 ${alertPayload.message || "Không có mô tả"}`,
-      `⏰ Thời gian: ${alertPayload.triggeredAt}`
-    ].join("\n");
+    const message = formatAlertNotification(alertPayload);
 
     if (env.telegram.alertImageUrl) {
       await telegramBot.telegram.sendPhoto(env.telegram.chatId, env.telegram.alertImageUrl, {
-        caption
+        caption: message
       });
     } else {
-      await telegramBot.telegram.sendMessage(env.telegram.chatId, caption);
+      await telegramBot.telegram.sendMessage(env.telegram.chatId, message);
     }
 
     console.log("[Telegram] Đã gửi thông báo cảnh báo");
