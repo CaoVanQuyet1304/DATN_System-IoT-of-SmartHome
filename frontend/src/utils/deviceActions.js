@@ -16,6 +16,28 @@ const ACTIONS_BY_CONTROL_TYPE = {
     { value: "setColor", label: "Đổi màu" },
     { value: "setMode", label: "Đổi chế độ" }
   ],
+  air_conditioner: [
+    { value: "setOutput", label: "Bật / tắt điều hòa" },
+    { value: "set_temperature", label: "Đặt nhiệt độ điều hòa" },
+    { value: "setMode", label: "Đổi chế độ điều hòa" },
+    { value: "set_fan_speed", label: "Đặt tốc độ quạt điều hòa" }
+  ],
+  thermostat: [
+    { value: "setOutput", label: "Bật / tắt bộ điều nhiệt" },
+    { value: "setTemperature", label: "Đặt nhiệt độ mục tiêu" },
+    { value: "setMode", label: "Đổi chế độ bộ điều nhiệt" }
+  ],
+  water_heater: [
+    { value: "setOutput", label: "Bật / tắt bình nước nóng" },
+    { value: "setTemperature", label: "Đặt nhiệt độ nước" },
+    { value: "setMode", label: "Đổi chế độ bình nước nóng" }
+  ],
+  dehumidifier: [
+    { value: "setOutput", label: "Bật / tắt máy hút ẩm" },
+    { value: "setHumidity", label: "Đặt độ ẩm mục tiêu" },
+    { value: "setMode", label: "Đổi chế độ máy hút ẩm" }
+  ],
+  socket: [{ value: "setOutput", label: "Bật / tắt ổ cắm" }],
   blind: [
     { value: "open", label: "Mở rèm" },
     { value: "close", label: "Đóng rèm" },

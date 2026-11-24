@@ -288,7 +288,7 @@ async function revokeDevicePermission(userId, deviceId) {
 function getRoleDisplay(role) {
   const roleMap = {
     'admin': { label: 'ADMIN', color: 'danger', icon: 'shield' },
-    'operator': { label: 'OPERATOR', color: 'warning', icon: 'person-gear' }
+    'user': { label: 'USER', color: 'primary', icon: 'person' }
   };
   return roleMap[role] || { label: 'UNKNOWN', color: 'secondary', icon: 'question' };
 }

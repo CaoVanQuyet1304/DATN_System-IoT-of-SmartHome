@@ -18,6 +18,19 @@ const state = reactive({
   }
 });
 
+function normalizeDevice(device) {
+  const components = device?.components || {};
+  return {
+    ...device,
+    actuators: Array.isArray(components.actuators)
+      ? components.actuators
+      : Array.isArray(device?.actuators) ? device.actuators : [],
+    pwmChannels: Array.isArray(components.pwmChannels)
+      ? components.pwmChannels
+      : Array.isArray(device?.pwmChannels) ? device.pwmChannels : []
+  };
+}
+
 // Computed
 const allDevices = computed(() => state.devices);
 const onlineDevices = computed(() => state.devices.filter(d => d.isOnline));
@@ -143,7 +156,7 @@ async function fetchDevices() {
     }
     
     const data = await response.json();
-    state.devices = data.data || data || [];
+    state.devices = (data.data || data || []).map(normalizeDevice);
 
     if (authStore.isAdmin.value) {
       state.devicePermissions = {};
@@ -210,8 +223,9 @@ async function createDevice(deviceData) {
     }
 
     // Add to local state
-    state.devices.unshift(data.data);
-    return data.data;
+    const device = normalizeDevice(data.data);
+    state.devices.unshift(device);
+    return device;
   } catch (error) {
     console.error('[DeviceStore] Create error:', error.message);
     throw error;
@@ -248,7 +262,7 @@ async function updateDevice(id, deviceData) {
     // Update local state
     const index = state.devices.findIndex(d => d.id === id);
     if (index >= 0) {
-      state.devices[index] = { ...state.devices[index], ...data.data };
+      state.devices[index] = normalizeDevice({ ...state.devices[index], ...data.data });
     }
     
     return data.data;
@@ -341,11 +355,12 @@ async function toggleDeviceConnection(id, connect) {
     // Update local state
     const index = state.devices.findIndex(d => d.id === id);
     if (index >= 0) {
-      state.devices[index] = {
+      state.devices[index] = normalizeDevice({
         ...state.devices[index],
+        isActive: data.data.isActive,
         isOnline: data.data.isOnline,
         lastStatus: data.data.lastStatus
-      };
+      });
     }
 
     return data.data;
@@ -369,11 +384,11 @@ function setFilters(filters) {
 function updateDeviceStatus(deviceId, status) {
   const index = state.devices.findIndex(d => d.id === deviceId);
   if (index >= 0) {
-    state.devices[index] = { 
+    state.devices[index] = normalizeDevice({
       ...state.devices[index], 
       ...status,
       isOnline: status.isOnline ?? status.lastStatus === 'online'
-    };
+    });
   }
 }
 

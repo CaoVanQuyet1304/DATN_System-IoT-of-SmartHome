@@ -7,8 +7,11 @@
         </div>
         <div class="sidebar-brand-copy">
           <div class="sidebar-brand-text">Monolith IoT</div>
-          <div class="sidebar-brand-subtitle">
-            {{ isConnected ? 'Hệ thống đang hoạt động' : 'Mất kết nối' }}
+          <div
+            class="sidebar-brand-subtitle"
+            :class="isConnected ? 'status-connected' : 'status-disconnected'"
+          >
+            {{ isConnected ? 'Đang hoạt động' : 'Mất kết nối' }}
           </div>
         </div>
       </a>
@@ -100,7 +103,7 @@ export default {
           { path: '/rules', label: 'Luật tự động hóa', icon: 'bi bi-diagram-2' },
           { path: '/schedules', label: 'Lịch trình', icon: 'bi bi-calendar3' },
           { path: '/users', label: 'Quản lý người dùng', icon: 'bi bi-people-fill' },
-          { path: '/audit-logs', label: 'Nhật ký kiểm tra', icon: 'bi bi-journal-text' }
+          { path: '/audit-logs', label: 'Lịch sử hoạt động', icon: 'bi bi-journal-text' }
         );
       }
       
@@ -291,6 +294,16 @@ export default {
   opacity: 0.7;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+
+.sidebar-brand-subtitle.status-connected {
+  color: #22c55e;
+  opacity: 1;
+}
+
+.sidebar-brand-subtitle.status-disconnected {
+  color: #ef4444;
+  opacity: 1;
 }
 
 .sidebar-nav {

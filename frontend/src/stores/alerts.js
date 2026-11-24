@@ -5,6 +5,17 @@ import { reactive, computed, readonly } from 'vue'
 const state = reactive({
   alerts: [],
   unreadCount: 0,
+  summary: {
+    total: 0,
+    new: 0,
+    pending: 0,
+    criticalPending: 0,
+    resolvedToday: 0,
+    todayTotal: 0,
+    todayResolved: 0,
+    thisWeek: 0,
+    lastWeek: 0
+  },
   isLoading: false,
   error: null,
   filters: {
@@ -39,6 +50,7 @@ const filteredAlerts = computed(() => {
 });
 
 const recentAlerts = computed(() => state.alerts.slice(0, 5));
+const alertSummary = computed(() => state.summary);
 
 // Actions
 async function fetchAlerts() {
@@ -58,6 +70,7 @@ async function fetchAlerts() {
     
     const data = await response.json();
     state.alerts = data.data || data || [];
+    await fetchAlertSummary();
     updateUnreadCount();
     return state.alerts;
   } catch (error) {
@@ -86,6 +99,7 @@ async function acknowledgeAlert(alertId, note = null) {
     }
     
     updateAlertInState(alertId, data.data);
+    await fetchAlertSummary();
     return data.data;
   } catch (error) {
     throw error;
@@ -110,6 +124,7 @@ async function resolveAlert(alertId, note = null) {
     }
 
     updateAlertInState(alertId, data.data);
+    await fetchAlertSummary();
     return data.data;
   } catch (error) {
     throw error;
@@ -147,6 +162,7 @@ async function markAllAsRead() {
 }
 
 function addAlert(alert) {
+  if (state.alerts.some(item => item.id === alert.id)) return;
   state.alerts.unshift(alert);
   if (state.alerts.length > 200) {
     state.alerts = state.alerts.slice(0, 200);
@@ -158,6 +174,26 @@ function updateAlert(updatedAlert) {
   updateAlertInState(updatedAlert.id, updatedAlert);
 }
 
+async function fetchAlertSummary() {
+  try {
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    const response = await fetch('/api/alerts/summary', {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || 'Lỗi tải số liệu tổng hợp cảnh báo');
+    }
+
+    state.summary = data.data;
+    updateUnreadCount();
+    return state.summary;
+  } catch (error) {
+    state.error = error.message;
+    throw error;
+  }
+}
+
 function updateAlertInState(alertId, newData) {
   const index = state.alerts.findIndex(a => a.id === alertId);
   if (index >= 0) {
@@ -167,7 +203,7 @@ function updateAlertInState(alertId, newData) {
 }
 
 function updateUnreadCount() {
-  state.unreadCount = state.alerts.filter(a => a.status === 'new').length;
+  state.unreadCount = state.summary.new;
 }
 
 function setFilters(filters) {
@@ -190,9 +226,11 @@ const alertsStore = {
   newAlerts,
   filteredAlerts,
   recentAlerts,
+  alertSummary,
   unreadCount: computed(() => state.unreadCount),
   isLoading: computed(() => state.isLoading),
   fetchAlerts,
+  fetchAlertSummary,
   acknowledgeAlert,
   resolveAlert,
   controlDeviceFromAlert,

@@ -119,7 +119,7 @@ export default {
     const userName = computed(() => currentUser.value?.fullName || currentUser.value?.email || 'Admin');
     const userRole = computed(() => {
       const role = currentUser.value?.role;
-      return role === 'admin' ? 'Quản trị viên' : 'Vận hành';
+      return role === 'admin' ? 'Quản trị viên' : 'Người dùng';
     });
     const userAvatar = computed(() => {
       const name = userName.value;

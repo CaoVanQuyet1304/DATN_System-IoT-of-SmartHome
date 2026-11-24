@@ -57,6 +57,10 @@
           <div class="info-section">
             <div class="info-grid">
               <div class="info-item">
+                <span class="label">ID trong hệ thống</span>
+                <span class="value">{{ device.id }}</span>
+              </div>
+              <div class="info-item">
                 <span class="label">Loại thiết bị</span>
                 <span class="value">{{ deviceTypeLabel }}</span>
               </div>
@@ -71,6 +75,12 @@
               <div class="info-item">
                 <span class="label">Cập nhật</span>
                 <span class="value">{{ formatDate(device.updatedAt) }}</span>
+              </div>
+              <div class="info-item">
+                <span class="label">Nhóm thiết bị</span>
+                <span class="value">
+                  {{ device.groups?.length ? device.groups.map(group => group.name).join(', ') : 'Chưa phân nhóm' }}
+                </span>
               </div>
             </div>
           </div>
@@ -193,6 +203,11 @@
                   </div>
                 </div>
               </div>
+
+              <details class="component-details">
+                <summary>Xem toàn bộ cấu hình thành phần</summary>
+                <pre>{{ formatJson(device.components) }}</pre>
+              </details>
             </div>
           </div>
         </div>
@@ -214,6 +229,10 @@
                 <span class="value" :class="device.isOnline ? 'text-success' : 'text-danger'">
                   {{ device.isOnline ? 'Đang online' : 'Offline' }}
                 </span>
+              </div>
+              <div class="info-item">
+                <span class="label">Trạng thái gần nhất</span>
+                <span class="value">{{ device.lastStatus || 'Chưa cập nhật' }}</span>
               </div>
               <div class="info-item">
                 <span class="label">Lần cuối thấy</span>
@@ -289,13 +308,11 @@ export default {
 
     const hasSensorData = computed(() => sensorHistory.value.length > 0);
 
-    const hasComponents = computed(() => 
-      props.device.components && (
-        props.device.components.sensors?.length > 0 ||
-        props.device.components.actuators?.length > 0 ||
-        props.device.components.pwmChannels?.length > 0
-      )
-    );
+    const hasComponents = computed(() => (
+      props.device.components &&
+      typeof props.device.components === 'object' &&
+      Object.keys(props.device.components).length > 0
+    ));
 
     const powerStatusLabel = computed(() => {
       const labels = { AC: 'Điện AC', Battery: 'Pin', Solar: 'Năng lượng mặt trời', POE: 'PoE' };
@@ -305,6 +322,10 @@ export default {
     function formatDate(date) {
       if (!date) return 'N/A';
       return new Date(date).toLocaleString('vi-VN');
+    }
+
+    function formatJson(value) {
+      return JSON.stringify(value, null, 2);
     }
 
     function formatTime(timestamp) {
@@ -372,6 +393,7 @@ export default {
       hasComponents,
       powerStatusLabel,
       formatDate,
+      formatJson,
       formatTime,
       formatSensorValue,
       getBatteryClass,
@@ -739,6 +761,29 @@ export default {
   background: #FEF3C7;
   border-color: #FCD34D;
   color: #D97706;
+}
+
+.component-details {
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: white;
+}
+
+.component-details summary {
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.component-details pre {
+  max-height: 260px;
+  margin: 12px 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
 }
 
 /* Network Status */
