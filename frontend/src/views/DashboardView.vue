@@ -68,16 +68,17 @@
               </option>
             </select>
             <select v-model="chartTimeRange" class="filter-select">
+              <option value="15m">15 phút qua</option>
               <option value="1h">1 giờ qua</option>
               <option value="6h">6 giờ qua</option>
+              <option value="12h">12 giờ qua</option>
               <option value="24h">24 giờ qua</option>
-              <option value="7d">7 ngày qua</option>
             </select>
           </div>
         </div>
         <div class="chart-legend-hint">
           <i class="bi bi-info-circle"></i>
-          <span>Chọn mã thiết bị trong chú giải để mở trang giám sát chi tiết; mỗi trang hiển thị tối đa 5 thiết bị.</span>
+          <span>Dữ liệu được tổng hợp thành giá trị trung bình theo từng khoảng thời gian để tránh chồng điểm khi cảm biến gửi nhanh. Chọn mã thiết bị trong chú giải để mở trang giám sát chi tiết (tối đa 5 thiết bị mỗi biểu đồ).</span>
         </div>
         
         <!-- Charts Row 1 -->
@@ -233,7 +234,7 @@
                   </td>
                   <td>{{ device.location || 'Chưa cập nhật' }}</td>
                   <td>
-                    <SignalBars :strength="device.signalStrength || 4" />
+                    <SignalBars :strength="device.signalStrength" :online="device.isOnline" />
                   </td>
                   <td>
                     <span class="badge" :class="device.isOnline ? 'badge-success' : 'badge-offline'">
@@ -318,18 +319,20 @@
             </div>
           </div>
           <!-- Alert Pagination -->
-          <div v-if="recentAlerts.length > alertPerPage" class="pagination-bar alert-pagination">
+          <div v-if="dashboardAlerts.length > alertPerPage" class="pagination-bar alert-pagination">
             <button 
               class="btn-page" 
               :disabled="alertPage === 1"
+              aria-label="Trang cảnh báo trước"
               @click="alertPage--"
             >
               <i class="bi bi-chevron-left"></i>
             </button>
-            <span class="page-info">{{ alertPage }} / {{ alertTotalPages }}</span>
+            <span class="page-info" aria-live="polite">Trang {{ alertPage }} / {{ alertTotalPages }}</span>
             <button 
               class="btn-page" 
               :disabled="alertPage === alertTotalPages"
+              aria-label="Trang cảnh báo tiếp"
               @click="alertPage++"
             >
               <i class="bi bi-chevron-right"></i>
@@ -409,7 +412,14 @@ export default {
     
     // Chart filters
     const selectedDeviceForChart = ref('');
-    const chartTimeRange = ref('6h');
+    const chartTimeRange = ref('15m');
+    const chartRanges = {
+      '15m': { hours: 0.25, bucketSeconds: 60, tickMs: 60 * 1000 },
+      '1h': { hours: 1, bucketSeconds: 5 * 60, tickMs: 5 * 60 * 1000 },
+      '6h': { hours: 6, bucketSeconds: 30 * 60, tickMs: 30 * 60 * 1000 },
+      '12h': { hours: 12, bucketSeconds: 60 * 60, tickMs: 60 * 60 * 1000 },
+      '24h': { hours: 24, bucketSeconds: 2 * 60 * 60, tickMs: 2 * 60 * 60 * 1000 }
+    };
     const chartPages = ref({
       temperature: 0,
       humidity: 0,
@@ -458,8 +468,8 @@ export default {
     const onlineCount = computed(() => devicesStore.onlineCount.value);
     const offlineCount = computed(() => devicesStore.offlineCount.value);
     const onlineDevices = computed(() => devicesStore.onlineDevices.value);
-    const recentAlerts = computed(() => alertsStore.recentAlerts.value);
-    const alertCount = computed(() => alertsStore.newAlerts.value.length);
+    const dashboardAlerts = computed(() => alertsStore.allAlerts.value);
+    const alertCount = computed(() => alertsStore.alertSummary.value.todayTotal);
     
     // Get unique locations for filter
     const uniqueLocations = computed(() => {
@@ -510,12 +520,18 @@ export default {
     // Paginated alerts
     const paginatedAlerts = computed(() => {
       const start = (alertPage.value - 1) * alertPerPage.value;
-      return recentAlerts.value.slice(start, start + alertPerPage.value);
+      return dashboardAlerts.value.slice(start, start + alertPerPage.value);
     });
     
     const alertTotalPages = computed(() => 
-      Math.ceil(recentAlerts.value.length / alertPerPage.value)
+      Math.ceil(dashboardAlerts.value.length / alertPerPage.value)
     );
+
+    watch(alertTotalPages, (totalPages) => {
+      if (alertPage.value > totalPages) {
+        alertPage.value = Math.max(totalPages, 1);
+      }
+    });
     
     // Get selected device name for charts
     const getSelectedDeviceName = computed(() => {
@@ -546,7 +562,7 @@ export default {
     
     const alertChange = computed(() => ({
       value: alertCount.value,
-      text: 'cảnh báo cần xử lý',
+      text: 'cảnh báo phát sinh hôm nay',
       positive: false
     }));
     
@@ -671,21 +687,23 @@ export default {
       try {
         const token = localStorage.getItem('token') || sessionStorage.getItem('token');
         
-        // Calculate time range
-        let hours = 24;
-        if (timeRange === '1h') hours = 1;
-        else if (timeRange === '6h') hours = 6;
-        else if (timeRange === '7d') hours = 24 * 7;
+        const range = chartRanges[timeRange] || chartRanges['24h'];
+        const points = Math.ceil(range.hours * 60 * 60 / range.bucketSeconds);
         
         // Fetch data with device grouping
         const deviceIdParam = selectedDeviceForChart.value ? `&deviceId=${selectedDeviceForChart.value}` : '';
-        const response = await fetch(`/api/sensor-data?dataType=${dataType}&hours=${hours}${deviceIdParam}`, {
+        const response = await fetch(`/api/sensor-data?dataType=${dataType}&hours=${range.hours}&points=${points}${deviceIdParam}`, {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         
-        if (!response.ok) return { devices: [], dataByDevice: {} };
-        
+        if (!response.ok) {
+          throw new Error(`Không tải được dữ liệu ${dataType} (HTTP ${response.status})`);
+        }
+
         const result = await response.json();
+        if (!result.success) {
+          throw new Error(result.message || `Không tải được dữ liệu ${dataType}`);
+        }
         
         const dataByDevice = {};
         const devices = [];
@@ -726,7 +744,180 @@ export default {
       '#1abc9c', '#e67e22', '#34495e', '#16a085', '#c0392b'
     ];
 
-    // Initialize a chart with multiple device datasets - using index-based x-axis
+    const sensorChangeThresholds = {
+      temperature: 5, humidity: 10, pressure: 5, light: 100,
+      smoke: 10, gas: 10, co: 5, co2: 50, voltage: 10,
+      current: 1, power: 100, motion: 1, soil_moisture: 10,
+      uv_index: 2, water_level: 10
+    };
+
+    function addLiveSample(cluster, sample) {
+      cluster.sum += sample.value * sample.count;
+      cluster.timeSum += sample.timestamp * sample.count;
+      cluster.count += sample.count;
+    }
+
+    function liveClusterMean(cluster) {
+      return cluster.sum / cluster.count;
+    }
+
+    function commitLiveMicroBucket(stats, sample, threshold) {
+      let current = stats.clusters[stats.clusters.length - 1];
+      if (!current) {
+        current = { sum: 0, timeSum: 0, count: 0 };
+        addLiveSample(current, sample);
+        stats.clusters.push(current);
+        return;
+      }
+
+      if (stats.pending.length) {
+        const pendingCount = stats.pending.reduce((sum, item) => sum + item.count, 0);
+        const pendingMean = stats.pending.reduce((sum, item) => sum + item.value * item.count, 0) / pendingCount;
+        if (Math.abs(sample.value - pendingMean) <= threshold) {
+          stats.pending.push(sample);
+          if (stats.pending.length >= 2) {
+            const confirmed = { sum: 0, timeSum: 0, count: 0 };
+            stats.pending.forEach((item) => addLiveSample(confirmed, item));
+            stats.pending = [];
+            if (stats.clusters.length < 2) {
+              stats.clusters.push(confirmed);
+            } else {
+              const nearest = stats.clusters.reduce((best, cluster) =>
+                Math.abs(liveClusterMean(cluster) - liveClusterMean(confirmed)) <
+                  Math.abs(liveClusterMean(best) - liveClusterMean(confirmed)) ? cluster : best
+              );
+              nearest.sum += confirmed.sum;
+              nearest.timeSum += confirmed.timeSum;
+              nearest.count += confirmed.count;
+            }
+          }
+          return;
+        }
+
+        if (Math.abs(sample.value - liveClusterMean(current)) <= threshold) {
+          stats.pending = [];
+          addLiveSample(current, sample);
+          return;
+        }
+        stats.pending = [sample];
+        return;
+      }
+
+      if (Math.abs(sample.value - liveClusterMean(current)) <= threshold) {
+        addLiveSample(current, sample);
+      } else {
+        stats.pending.push(sample);
+      }
+    }
+
+    function finalizeLiveMicroBucket(stats, threshold) {
+      if (!stats?.openMicro) return;
+      const { sum, count, timeSum } = stats.openMicro;
+      commitLiveMicroBucket(stats, {
+        value: sum / count,
+        timestamp: timeSum / count,
+        count
+      }, threshold);
+      stats.openMicro = null;
+    }
+
+    function finalizeLiveBucket(stats, threshold) {
+      finalizeLiveMicroBucket(stats, threshold);
+      stats.pending = [];
+    }
+
+    function syncLiveBucket(dataset, bucketId, stats, earliest, chart) {
+      const clusters = stats.clusters.map((cluster) => ({ ...cluster }));
+      const open = stats.openMicro;
+      if (open?.count) {
+        const sample = {
+          value: open.sum / open.count,
+          timestamp: open.timeSum / open.count,
+          count: open.count
+        };
+        const current = clusters[clusters.length - 1];
+        const threshold = stats.threshold;
+        if (!current || Math.abs(sample.value - liveClusterMean(current)) <= threshold) {
+          if (current) addLiveSample(current, sample);
+          else clusters.push({ sum: sample.value * sample.count, timeSum: sample.timestamp * sample.count, count: sample.count });
+        } else if (stats.pending.length) {
+          const pendingCount = stats.pending.reduce((sum, item) => sum + item.count, 0);
+          const pendingMean = stats.pending.reduce((sum, item) => sum + item.value * item.count, 0) / pendingCount;
+          if (Math.abs(sample.value - pendingMean) <= threshold) {
+            const candidate = { sum: 0, timeSum: 0, count: 0 };
+            stats.pending.forEach((item) => addLiveSample(candidate, item));
+            addLiveSample(candidate, sample);
+            if (clusters.length < 2) clusters.push(candidate);
+          }
+        }
+      }
+
+      const visibleClusters = clusters.slice(0, 2);
+      dataset.data = dataset.data.filter(point =>
+        point.bucketId !== bucketId || point.clusterIndex < visibleClusters.length
+      );
+      visibleClusters.forEach((cluster, clusterIndex) => {
+        if (!cluster.count) return;
+        const point = {
+          x: cluster.timeSum / cluster.count,
+          y: cluster.sum / cluster.count,
+          bucketId,
+          clusterIndex,
+          sampleCount: cluster.count
+        };
+        const pointIndex = dataset.data.findIndex(existing =>
+          existing.bucketId === bucketId && existing.clusterIndex === clusterIndex
+        );
+        if (pointIndex < 0) dataset.data.push(point);
+        else dataset.data[pointIndex] = point;
+      });
+
+      dataset.data = dataset.data
+        .filter((point) => point.x >= earliest)
+        .sort((left, right) => left.x - right.x)
+        .slice(-600);
+      chart.options.scales.x.min = earliest;
+      chart.options.scales.x.max = Date.now();
+    }
+
+    function updateLiveBucketChart(chart, dataset, dataType, receivedAt, sensorValue, earliest, bucketMs) {
+      const bucketId = Math.floor(receivedAt / bucketMs);
+      const microBucketId = Math.floor(receivedAt / 10_000);
+      const threshold = bucketMs <= 60_000
+        ? Number.POSITIVE_INFINITY
+        : sensorChangeThresholds[dataType] || 5;
+      const previousBucketId = dataset.lastLiveBucketId;
+      if (previousBucketId !== undefined && previousBucketId !== bucketId) {
+        const previousStats = dataset.liveBucketStats.get(previousBucketId);
+        if (previousStats) {
+          finalizeLiveBucket(previousStats, threshold);
+          syncLiveBucket(dataset, previousBucketId, previousStats, earliest, chart);
+        }
+      }
+
+      const stats = dataset.liveBucketStats.get(bucketId) || {
+        clusters: [],
+        pending: [],
+        openMicro: null,
+        threshold
+      };
+      if (stats.openMicro && stats.openMicro.id !== microBucketId) {
+        finalizeLiveMicroBucket(stats, threshold);
+      }
+      if (!stats.openMicro) {
+        stats.openMicro = { id: microBucketId, sum: 0, count: 0, timeSum: 0 };
+      }
+      stats.openMicro.sum += sensorValue;
+      stats.openMicro.count += 1;
+      stats.openMicro.timeSum += receivedAt;
+      stats.threshold = threshold;
+      dataset.liveBucketStats.set(bucketId, stats);
+      dataset.lastLiveBucketId = bucketId;
+      syncLiveBucket(dataset, bucketId, stats, earliest, chart);
+      chart.update('none');
+    }
+
+    // Initialize device datasets against the timestamp-based x-axis.
     function initMultiDeviceChart(canvasRef, devices, dataByDevice, label, unit) {
       if (!canvasRef.value) return null;
       
@@ -739,9 +930,24 @@ export default {
         const data = deviceData
           .map(record => ({
             x: new Date(record.receivedAt).getTime(),
-            y: Number(record.dataValue)
+            y: Number(record.dataValue),
+            bucketId: Number(record.bucketId),
+            clusterIndex: Number(record.clusterIndex),
+            sampleCount: Number(record.sampleCount) || 1
           }))
           .filter(point => Number.isFinite(point.x) && Number.isFinite(point.y));
+
+        const liveBucketStats = new Map();
+        data.forEach((point) => {
+          if (!Number.isFinite(point.bucketId)) return;
+          const stats = liveBucketStats.get(point.bucketId) || { clusters: [], pending: [], openMicro: null };
+          stats.clusters[point.clusterIndex] = {
+            sum: point.y * point.sampleCount,
+            timeSum: point.x * point.sampleCount,
+            count: point.sampleCount
+          };
+          liveBucketStats.set(point.bucketId, stats);
+        });
         
         return {
           label: device.code || device.name,
@@ -749,14 +955,15 @@ export default {
           data,
           borderColor: color,
           backgroundColor: color + '20',
-          borderWidth: 2,
+          borderWidth: 1.5,
           fill: false,
-          tension: 0.3,
-          pointRadius: data.length > 12 ? 0 : 3,
-          pointHoverRadius: 5,
+          tension: 0,
+          pointRadius: 4,
+          pointHoverRadius: 8,
           pointBackgroundColor: color,
           pointBorderColor: '#fff',
           pointBorderWidth: 2,
+          liveBucketStats,
           spanGaps: true
         };
       });
@@ -769,6 +976,7 @@ export default {
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          parsing: false,
           interaction: {
             mode: 'nearest',
             intersect: false
@@ -804,6 +1012,7 @@ export default {
                       datasetIndex: i
                     }));
                   }
+
                   return [];
                 }
               },
@@ -867,19 +1076,23 @@ export default {
           scales: {
             x: {
               type: 'linear',
+              min: Date.now() - chartRanges[chartTimeRange.value].hours * 60 * 60 * 1000,
+              max: Date.now(),
               grid: {
                 display: false
               },
               ticks: {
-                maxTicksLimit: 6,
-                font: { size: 9 },
+                stepSize: chartRanges[chartTimeRange.value].tickMs,
+                autoSkip: false,
+                minRotation: 45,
+                maxRotation: 60,
+                font: { size: 8 },
                 callback: (value) => {
                   const date = new Date(value);
-                  return chartTimeRange.value === '1h' || chartTimeRange.value === '6h'
+                  return chartRanges[chartTimeRange.value].hours < 24
                     ? date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
                     : date.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit' });
-                },
-                maxRotation: 0
+                }
               }
             },
             y: {
@@ -907,15 +1120,37 @@ export default {
       });
     }
 
-    // Load all chart data with multi-device support
-    async function loadCharts() {
-      // Destroy existing charts first
+    function initializeEmptyCharts() {
       if (tempChartInstance) { tempChartInstance.destroy(); tempChartInstance = null; }
       if (humidityChartInstance) { humidityChartInstance.destroy(); humidityChartInstance = null; }
       if (pressureChartInstance) { pressureChartInstance.destroy(); pressureChartInstance = null; }
       if (smokeChartInstance) { smokeChartInstance.destroy(); smokeChartInstance = null; }
       if (gasChartInstance) { gasChartInstance.destroy(); gasChartInstance = null; }
       if (lightChartInstance) { lightChartInstance.destroy(); lightChartInstance = null; }
+
+      const emptyCharts = [
+        { key: 'temperature', ref: tempChart, label: 'Nhiệt độ', unit: '°C' },
+        { key: 'humidity', ref: humidityChart, label: 'Độ ẩm', unit: '%' },
+        { key: 'pressure', ref: pressureChart, label: 'Áp suất', unit: 'hPa' },
+        { key: 'smoke', ref: smokeChart, label: 'Khói', unit: 'ppm' },
+        { key: 'gas', ref: gasChart, label: 'Gas', unit: 'ppm' },
+        { key: 'light', ref: lightChart, label: 'Ánh sáng', unit: 'lux' }
+      ];
+
+      for (const sensor of emptyCharts) {
+        const chart = initMultiDeviceChart(sensor.ref, [], {}, sensor.label, sensor.unit);
+        if (sensor.key === 'temperature') tempChartInstance = chart;
+        else if (sensor.key === 'humidity') humidityChartInstance = chart;
+        else if (sensor.key === 'pressure') pressureChartInstance = chart;
+        else if (sensor.key === 'smoke') smokeChartInstance = chart;
+        else if (sensor.key === 'gas') gasChartInstance = chart;
+        else if (sensor.key === 'light') lightChartInstance = chart;
+      }
+    }
+
+    // Load all chart data with multi-device support
+    async function loadCharts() {
+      initializeEmptyCharts();
 
       const sensorTypes = [
         { key: 'temperature', ref: tempChart, instance: 'tempChartInstance', count: tempDeviceCount, label: 'Nhiệt độ', unit: '°C' },
@@ -941,6 +1176,13 @@ export default {
         const visibleDevices = devices.slice(start, start + devicesPerChartPage);
         
         if (visibleDevices.length > 0) {
+          const currentChart = sensor.instance === 'tempChartInstance' ? tempChartInstance
+            : sensor.instance === 'humidityChartInstance' ? humidityChartInstance
+              : sensor.instance === 'pressureChartInstance' ? pressureChartInstance
+                : sensor.instance === 'smokeChartInstance' ? smokeChartInstance
+                  : sensor.instance === 'gasChartInstance' ? gasChartInstance
+                    : lightChartInstance;
+          currentChart?.destroy();
           const chart = initMultiDeviceChart(sensor.ref, visibleDevices, dataByDevice, sensor.label, sensor.unit);
           if (chart) {
             if (sensor.instance === 'tempChartInstance') tempChartInstance = chart;
@@ -973,7 +1215,7 @@ export default {
       for (const sensor of sensors) {
         const sType = sensor.dataType;
         const chart = chartMap[sType];
-        if (!chart || sensor.dataValue === undefined) continue;
+        if (!chart || sensor.dataValue === undefined || sensor.dataValue === null) continue;
 
         // Find or create dataset for this device
         const deviceId = (sensor.deviceId || deviceInfo.id || deviceInfo.deviceCode || 'unknown').toString();
@@ -1010,14 +1252,15 @@ export default {
             data: [],
             borderColor: deviceColors[colorIndex],
             backgroundColor: deviceColors[colorIndex] + '20',
-            borderWidth: 2,
+            borderWidth: 1.5,
             fill: false,
-            tension: 0.3,
+            tension: 0,
             pointRadius: 4,
             pointHoverRadius: 8,
             pointBackgroundColor: deviceColors[colorIndex],
             pointBorderColor: '#fff',
             pointBorderWidth: 2,
+            liveBucketStats: new Map(),
             spanGaps: true
           };
           chart.data.datasets.push(newDataset);
@@ -1025,13 +1268,27 @@ export default {
         }
         
         const receivedAt = new Date(sensor.receivedAt || Date.now()).getTime();
+        const sensorValue = Number(sensor.dataValue);
+        if (!Number.isFinite(receivedAt) || !Number.isFinite(sensorValue)) continue;
+
         const dataset = chart.data.datasets[datasetIndex];
-        dataset.data.push({ x: receivedAt, y: Number(sensor.dataValue) });
-        const rangeHours = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 }[chartTimeRange.value] || 24;
-        const earliest = Date.now() - rangeHours * 60 * 60 * 1000;
-        dataset.data = dataset.data.filter(point => point.x >= earliest).slice(-300);
-        
-        chart.update('none');
+        const range = chartRanges[chartTimeRange.value] || chartRanges['1h'];
+        const earliest = Date.now() - range.hours * 60 * 60 * 1000;
+        updateLiveBucketChart(
+          chart,
+          dataset,
+          sType,
+          receivedAt,
+          sensorValue,
+          earliest,
+          range.bucketSeconds * 1000
+        );
+
+        for (const bucketId of dataset.liveBucketStats.keys()) {
+          if (bucketId * range.bucketSeconds * 1000 < earliest) {
+            dataset.liveBucketStats.delete(bucketId);
+          }
+        }
       }
     }
     
@@ -1050,11 +1307,17 @@ export default {
       
       if (hasPermission) {
         alertsStore.addAlert(alert);
+        alertsStore.fetchAlertSummary().catch((error) => {
+          console.error('[Dashboard] Không tải được số liệu cảnh báo:', error.message);
+        });
       }
     }
-    
+
     function handleAlertUpdate(alert) {
       alertsStore.updateAlert(alert);
+      alertsStore.fetchAlertSummary().catch((error) => {
+        console.error('[Dashboard] Không tải được số liệu cảnh báo:', error.message);
+      });
     }
     
     // Lifecycle
@@ -1071,6 +1334,12 @@ export default {
         isLoading.value = true;
         // Load devices first to ensure device names are available for charts
         await devicesStore.fetchDevices();
+        initializeEmptyCharts();
+        socketUnsubscribes.push(socketStore.on('telemetry:update', handleTelemetry));
+        socketUnsubscribes.push(socketStore.on('device:status', handleDeviceStatus));
+        socketUnsubscribes.push(socketStore.on('alert:new', handleNewAlert));
+        socketUnsubscribes.push(socketStore.on('alert:update', handleAlertUpdate));
+        socketStore.initializeSocket();
         await Promise.all([
           alertsStore.fetchAlerts(),
           loadCharts()
@@ -1078,14 +1347,6 @@ export default {
       } finally {
         isLoading.value = false;
       }
-      
-      socketStore.initializeSocket();
-      
-      // Subscribe to socket events and store unsubscribe functions
-      socketUnsubscribes.push(socketStore.on('telemetry:update', handleTelemetry));
-      socketUnsubscribes.push(socketStore.on('device:status', handleDeviceStatus));
-      socketUnsubscribes.push(socketStore.on('alert:new', handleNewAlert));
-      socketUnsubscribes.push(socketStore.on('alert:update', handleAlertUpdate));
     });
     
     onUnmounted(() => {
@@ -1164,7 +1425,7 @@ export default {
       deviceCount,
       onlineCount,
       onlineDevices,
-      recentAlerts,
+      dashboardAlerts,
       alertCount,
       activeStatus,
       activeProgress,

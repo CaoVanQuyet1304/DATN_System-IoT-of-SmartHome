@@ -765,6 +765,21 @@ export default {
   gap: 12px;
 }
 
+.audit-log-page .header-actions > .btn {
+  border: 1px solid #0095ad;
+  background: #0095ad;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 149, 173, 0.24);
+}
+
+.audit-log-page .header-actions > .btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #00839a;
+  background: #00839a;
+  color: #fff;
+  box-shadow: 0 5px 14px rgba(0, 131, 154, 0.28);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

@@ -127,31 +127,34 @@
 
             <div class="form-section">
               <h4><i class="bi bi-bell"></i> Điều kiện kích hoạt (WHEN)</h4>
+              <p class="form-help">
+                Luật được kiểm tra mỗi khi cảm biến gửi dữ liệu và chỉ kích hoạt một lần khi điều kiện chuyển từ sai sang đúng.
+                Ví dụ: cảm biến khói vượt ngưỡng → bật còi; cảm biến chuyển động → bật đèn. Muốn điều khiển theo giờ cố định, hãy tạo lịch tại trang Lịch trình.
+              </p>
               
               <div class="form-row">
                 <div class="form-group">
-                  <label>Thiết bị trigger</label>
-                  <select v-model="form.triggerDeviceId" required>
-                    <option value="">-- Chọn thiết bị --</option>
-                    <option v-for="device in devices" :key="device.id" :value="device.id">
+                  <label>Thiết bị cảm biến kích hoạt</label>
+                  <select v-model="form.triggerDeviceId" required @change="handleTriggerDeviceChange()">
+                    <option value="">-- Chọn thiết bị có cảm biến --</option>
+                    <option v-for="device in sensorDevices" :key="device.id" :value="device.id">
                       {{ device.name }} ({{ device.deviceCode }})
                     </option>
                   </select>
                 </div>
                 
                 <div class="form-group">
-                  <label>Loại dữ liệu</label>
-                  <select v-model="form.triggerDataType" required>
-                    <option value="">-- Chọn --</option>
-                    <option value="temperature">Nhiệt độ</option>
-                    <option value="humidity">Độ ẩm</option>
-                    <option value="pressure">Áp suất</option>
-                    <option value="light">Ánh sáng</option>
-                    <option value="smoke">Khói</option>
-                    <option value="gas">Khí gas</option>
-                    <option value="voltage">Điện áp</option>
-                    <option value="current">Dòng điện</option>
+                  <label>Cảm biến</label>
+                  <select v-model="form.triggerDataType" required :disabled="!form.triggerDeviceId || loadingTriggerSensors">
+                    <option value="">{{ loadingTriggerSensors ? 'Đang tải cảm biến...' : '-- Chọn cảm biến --' }}</option>
+                    <option v-for="sensor in triggerSensorOptions" :key="sensor.value" :value="sensor.value">
+                      {{ sensor.label }}
+                    </option>
                   </select>
+                  <small v-if="triggerSensorError" class="field-error">{{ triggerSensorError }}</small>
+                  <small v-else-if="form.triggerDeviceId && !loadingTriggerSensors && !triggerSensorOptions.length" class="field-help">
+                    Thiết bị này chưa có dữ liệu cảm biến để làm điều kiện kích hoạt.
+                  </small>
                 </div>
               </div>
               
@@ -178,7 +181,7 @@
               <h4><i class="bi bi-lightning-charge"></i> Hành động (THEN)</h4>
               
               <div class="form-group">
-                <label>Thiết bị thực hiện</label>
+                <label>Thiết bị chấp hành nhận lệnh</label>
                 <select v-model="form.actionDeviceId" @change="handleActionDeviceChange" required>
                   <option value="">-- Chọn thiết bị --</option>
                   <option v-for="device in actuatorDevices" :key="device.id" :value="device.id">
@@ -317,6 +320,10 @@ export default {
     
     const rules = ref([]);
     const devices = ref([]);
+    const triggerSensorTypes = ref([]);
+    const loadingTriggerSensors = ref(false);
+    const triggerSensorError = ref('');
+    let sensorLoadSequence = 0;
     const loading = ref(false);
     const saving = ref(false);
     const showAddModal = ref(false);
@@ -327,6 +334,45 @@ export default {
     
     const actuatorDevices = computed(() => {
       return devices.value.filter(isActuatorDevice);
+    });
+
+    const sensorDevices = computed(() => devices.value.filter((device) =>
+      device.deviceType === 'sensor_node' ||
+      device.deviceType === 'hybrid' ||
+      Object.keys(device.components?.sensors || {}).length > 0
+    ));
+
+    const selectedTriggerDevice = computed(() =>
+      sensorDevices.value.find((device) => String(device.id) === String(form.value.triggerDeviceId))
+    );
+
+    const sensorLabels = {
+      temperature: 'Nhiệt độ',
+      humidity: 'Độ ẩm',
+      pressure: 'Áp suất',
+      light: 'Ánh sáng',
+      smoke: 'Khói',
+      gas: 'Khí gas',
+      co: 'CO',
+      co2: 'CO₂',
+      voltage: 'Điện áp',
+      current: 'Dòng điện',
+      power: 'Công suất',
+      motion: 'Chuyển động',
+      soil_moisture: 'Độ ẩm đất',
+      uv_index: 'Chỉ số UV',
+      water_level: 'Mực nước'
+    };
+
+    const triggerSensorOptions = computed(() => {
+      const metadataSensors = Object.keys(selectedTriggerDevice.value?.components?.sensors || {})
+        .map((type) => type === 'lux' ? 'light' : type);
+      const types = new Set([...metadataSensors, ...triggerSensorTypes.value]);
+      if (form.value.triggerDataType) types.add(form.value.triggerDataType);
+      return [...types].map((type) => ({
+        value: type,
+        label: sensorLabels[type] || type
+      }));
     });
 
     const selectedActionDevice = computed(() =>
@@ -375,6 +421,34 @@ export default {
         loading.value = false;
       }
     }
+
+    async function handleTriggerDeviceChange(preserveSelection = false) {
+      const sequence = ++sensorLoadSequence;
+      triggerSensorTypes.value = [];
+      triggerSensorError.value = '';
+      if (!preserveSelection) form.value.triggerDataType = '';
+      if (!form.value.triggerDeviceId) {
+        loadingTriggerSensors.value = false;
+        return;
+      }
+
+      loadingTriggerSensors.value = true;
+      try {
+        const response = await get(`/sensor-data?deviceId=${encodeURIComponent(form.value.triggerDeviceId)}&hours=168&points=300`);
+        if (sequence !== sensorLoadSequence) return;
+        if (!response.success) {
+          throw new Error(response.message || 'Không thể tải dữ liệu cảm biến của thiết bị');
+        }
+        const data = response.data || [];
+        triggerSensorTypes.value = [...new Set(data.map((record) => record.dataType).filter(Boolean))];
+      } catch (requestError) {
+        if (sequence === sensorLoadSequence) {
+          triggerSensorError.value = requestError.message || 'Không thể tải danh sách cảm biến của thiết bị';
+        }
+      } finally {
+        if (sequence === sensorLoadSequence) loadingTriggerSensors.value = false;
+      }
+    }
     
     async function fetchDevices() {
       try {
@@ -402,6 +476,7 @@ export default {
         isOneTime: rule.isOneTime || false
       };
       showAddModal.value = false;
+      handleTriggerDeviceChange(true);
     }
     
     function closeModal() {
@@ -437,10 +512,12 @@ export default {
         const payload = { ...form.value };
         
         if (editingRule.value) {
-          await put(`/rules/${editingRule.value.id}`, payload);
+          const response = await put(`/rules/${editingRule.value.id}`, payload);
+          if (!response.success) throw new Error(response.message || 'Không thể cập nhật luật');
           success('Đã cập nhật luật thành công');
         } else {
-          await post('/rules', payload);
+          const response = await post('/rules', payload);
+          if (!response.success) throw new Error(response.message || 'Không thể tạo luật');
           success('Đã thêm luật mới thành công');
         }
         
@@ -555,6 +632,11 @@ export default {
       deletingRule,
       form,
       isAdmin,
+      sensorDevices,
+      triggerSensorOptions,
+      loadingTriggerSensors,
+      triggerSensorError,
+      handleTriggerDeviceChange,
       editRule,
       closeModal,
       handleActionDeviceChange,
@@ -851,6 +933,29 @@ export default {
   align-items: center;
   gap: 8px;
   color: var(--text-primary);
+}
+
+.form-help {
+  margin: -6px 0 16px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.field-help,
+.field-error {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.field-help {
+  color: var(--text-secondary);
+}
+
+.field-error {
+  color: var(--danger-color);
 }
 
 .form-group {

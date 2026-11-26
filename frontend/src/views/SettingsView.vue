@@ -78,6 +78,32 @@
           <!-- Profile Tab -->
           <div v-if="activeTab === 'profile'" class="settings-panel">
             <div class="panel-content">
+              <div class="profile-toolbar">
+                <p v-if="profileLoading" class="profile-loading">Đang tải thông tin tài khoản...</p>
+                <p v-else-if="!profileEditing" class="profile-loading">Thông tin tài khoản ở chế độ chỉ xem.</p>
+                <div class="profile-actions">
+                  <button
+                    v-if="!profileEditing"
+                    class="btn btn-primary"
+                    type="button"
+                    @click="beginProfileEdit"
+                    :disabled="profileLoading"
+                  >
+                    <i class="bi bi-pencil-square"></i>
+                    Chỉnh sửa
+                  </button>
+                  <template v-else>
+                    <button class="btn btn-secondary" type="button" @click="cancelProfileEdit" :disabled="saving">
+                      Hủy
+                    </button>
+                    <button class="btn btn-primary" type="button" @click="saveProfile" :disabled="saving || profileLoading">
+                      <i class="bi bi-save"></i>
+                      {{ saving ? 'Đang lưu...' : 'Lưu chỉnh sửa' }}
+                    </button>
+                  </template>
+                </div>
+              </div>
+
               <!-- Avatar Section -->
               <div class="profile-section">
                 <div class="avatar-section">
@@ -86,22 +112,12 @@
                       <span v-if="!profileForm.avatar">{{ getInitials }}</span>
                       <img v-else :src="profileForm.avatar" alt="Avatar">
                     </div>
-                    <button class="avatar-upload-btn" @click="triggerAvatarUpload">
-                      <i class="bi bi-camera"></i>
-                    </button>
-                    <input 
-                      type="file" 
-                      ref="avatarInput" 
-                      accept="image/*" 
-                      @change="handleAvatarUpload" 
-                      style="display: none"
-                    >
                   </div>
                   <div class="avatar-info">
                     <h4>{{ profileForm.fullName || 'Người dùng' }}</h4>
-                    <p>{{ currentUser?.role === 'admin' ? 'Quản trị viên' : 'Vận hành' }}</p>
+                    <p>{{ currentUser?.role === 'admin' ? 'Quản trị viên' : 'Người dùng' }}</p>
                     <span class="user-badge" :class="currentUser?.role">
-                      {{ currentUser?.role === 'admin' ? 'ADMIN' : 'OPERATOR' }}
+                      {{ currentUser?.role === 'admin' ? 'ADMIN' : 'USER' }}
                     </span>
                   </div>
                 </div>
@@ -111,72 +127,92 @@
               <div class="profile-form">
                 <div class="form-section-title">
                   <i class="bi bi-person-lines-fill"></i>
-                  Thông tin cơ bản
+                  Thông tin hồ sơ
                 </div>
-                <div class="form-grid modern">
+                <fieldset class="profile-fields" :disabled="!profileEditing || saving || profileLoading">
+                  <div class="form-grid modern">
                   <div class="form-group floating">
                     <label>Họ và tên</label>
                     <div class="input-wrapper">
                       <i class="bi bi-person"></i>
-                      <input type="text" v-model="profileForm.fullName" placeholder="Nhập họ tên">
+                      <input type="text" v-model="profileForm.fullName" placeholder="Nhập họ tên" maxlength="100" :aria-invalid="Boolean(profileErrors.fullName)" @input="clearProfileError('fullName')">
                     </div>
+                    <small v-if="profileErrors.fullName" class="profile-field-error">{{ profileErrors.fullName }}</small>
                   </div>
                   <div class="form-group floating">
                     <label>Email</label>
                     <div class="input-wrapper">
                       <i class="bi bi-envelope"></i>
-                      <input type="email" v-model="profileForm.email" placeholder="Nhập email">
+                      <input type="email" v-model="profileForm.email" placeholder="Nhập email" maxlength="100" :aria-invalid="Boolean(profileErrors.email)" @input="clearProfileError('email')">
                     </div>
+                    <small v-if="profileErrors.email" class="profile-field-error">{{ profileErrors.email }}</small>
                   </div>
                   <div class="form-group floating">
                     <label>Số điện thoại</label>
                     <div class="input-wrapper">
                       <i class="bi bi-telephone"></i>
-                      <input type="tel" v-model="profileForm.phone" placeholder="Nhập số điện thoại">
+                      <input type="tel" v-model="profileForm.phone" placeholder="Nhập số điện thoại" maxlength="20" :aria-invalid="Boolean(profileErrors.phone)" @input="clearProfileError('phone')">
                     </div>
+                    <small v-if="profileErrors.phone" class="profile-field-error">{{ profileErrors.phone }}</small>
                   </div>
                   <div class="form-group floating">
                     <label>Phòng ban</label>
                     <div class="input-wrapper">
                       <i class="bi bi-building"></i>
-                      <input type="text" v-model="profileForm.department" placeholder="VD: Kỹ thuật">
+                      <input type="text" v-model="profileForm.department" placeholder="VD: Kỹ thuật" maxlength="100" :aria-invalid="Boolean(profileErrors.department)" @input="clearProfileError('department')">
                     </div>
+                    <small v-if="profileErrors.department" class="profile-field-error">{{ profileErrors.department }}</small>
                   </div>
-                </div>
+                  <div class="form-group floating profile-avatar-field">
+                    <label>Đường dẫn ảnh đại diện (không bắt buộc)</label>
+                    <div class="input-wrapper">
+                      <i class="bi bi-image"></i>
+                      <input type="url" v-model="profileForm.avatar" placeholder="https://example.com/avatar.jpg" maxlength="255" :aria-invalid="Boolean(profileErrors.avatar)" @input="clearProfileError('avatar')">
+                    </div>
+                    <small v-if="profileErrors.avatar" class="profile-field-error">{{ profileErrors.avatar }}</small>
+                  </div>
+                  </div>
+                </fieldset>
 
                 <div class="form-section-title">
                   <i class="bi bi-shield-check"></i>
-                  Bảo mật & Đăng nhập
+                  Thông tin tài khoản
                 </div>
-                <div class="security-info">
-                  <div class="info-item">
-                    <div class="info-icon">
-                      <i class="bi bi-clock-history"></i>
-                    </div>
-                    <div class="info-content">
-                      <span class="info-label">Lần đăng nhập gần nhất</span>
-                      <span class="info-value">{{ lastLoginTime }}</span>
-                    </div>
+                <div class="account-details">
+                  <div class="account-detail">
+                    <span class="info-label">Mã tài khoản</span>
+                    <strong>{{ currentUser?.id ?? '—' }}</strong>
                   </div>
-                  <div class="info-item">
-                    <div class="info-icon">
-                      <i class="bi bi-geo-alt"></i>
-                    </div>
-                    <div class="info-content">
-                      <span class="info-label">IP đăng nhập</span>
-                      <span class="info-value">{{ lastLoginIP }}</span>
-                    </div>
+                  <div class="account-detail">
+                    <span class="info-label">Vai trò</span>
+                    <strong>{{ currentUser?.role === 'admin' ? 'Quản trị viên (admin)' : currentUser?.role === 'user' ? 'Người dùng (user)' : '—' }}</strong>
+                  </div>
+                  <div class="account-detail">
+                    <span class="info-label">Trạng thái</span>
+                    <strong>{{ currentUser?.isActive === false || currentUser?.isActive === 0 ? 'Đã vô hiệu hóa' : currentUser?.isActive === true || currentUser?.isActive === 1 ? 'Đang hoạt động' : '—' }}</strong>
+                  </div>
+                  <div class="account-detail">
+                    <span class="info-label">Ngày tạo</span>
+                    <strong>{{ formatProfileDate(currentUser?.createdAt) }}</strong>
+                  </div>
+                  <div class="account-detail">
+                    <span class="info-label">Hoạt động gần nhất</span>
+                    <strong>{{ formatProfileDate(currentUser?.lastActivity) }}</strong>
+                  </div>
+                  <div class="account-detail">
+                    <span class="info-label">Đăng nhập gần nhất</span>
+                    <strong>{{ formatProfileDate(currentUser?.lastLoginAt) }}</strong>
+                  </div>
+                  <div class="account-detail">
+                    <span class="info-label">IP đăng nhập gần nhất</span>
+                    <strong>{{ currentUser?.lastLoginIp || 'Chưa ghi nhận' }}</strong>
+                  </div>
+                  <div class="account-detail">
+                    <span class="info-label">Cập nhật lần cuối</span>
+                    <strong>{{ formatProfileDate(currentUser?.updatedAt) }}</strong>
                   </div>
                 </div>
               </div>
-            </div>
-            
-            <!-- Profile Save Button -->
-            <div class="panel-footer">
-              <button class="btn btn-primary" @click="saveProfile" :disabled="saving">
-                <i class="bi bi-save"></i>
-                {{ saving ? 'Đang lưu...' : 'Lưu thông tin' }}
-              </button>
             </div>
           </div>
 
@@ -1033,6 +1069,20 @@ function formatTimeAgo(timestamp) {
   return `${Math.floor(diff / 86400)} ngày trước`;
 }
 
+function formatProfileDate(value) {
+  if (!value) return 'Chưa ghi nhận';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Dữ liệu không hợp lệ';
+  return date.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+}
+
 export default {
   name: 'SettingsView',
   components: {
@@ -1047,6 +1097,9 @@ export default {
     
     const activeTab = ref('profile');
     const saving = ref(false);
+    const profileLoading = ref(false);
+    const profileEditing = ref(false);
+    const profileErrors = ref({});
     
     const tabs = computed(() => [
       { id: 'profile', label: 'Thông tin cá nhân', icon: 'bi bi-person' },
@@ -1062,7 +1115,9 @@ export default {
     const profileForm = ref({
       fullName: '',
       email: '',
-      phone: ''
+      phone: '',
+      department: '',
+      avatar: ''
     });
     
     const passwordForm = ref({
@@ -1122,13 +1177,6 @@ export default {
       return formatTimeAgo(last);
     });
     const systemVersion = ref(''); // Would be fetched from /api/system/version
-    const lastLoginTime = computed(() => {
-      const lastLogin = currentUser.value?.lastLoginAt;
-      if (!lastLogin) return 'Không có dữ liệu';
-      return formatTimeAgo(lastLogin);
-    });
-    const lastLoginIP = computed(() => currentUser.value?.lastLoginIP || 'Không xác định');
-
     const devices = ref([]);
     
     // Password visibility toggles
@@ -1283,13 +1331,98 @@ export default {
       }
     ]);
     
+    function setProfileForm(user = {}) {
+      profileForm.value = {
+        fullName: user.fullName || '',
+        email: user.email || '',
+        phone: user.phone || '',
+        department: user.department || '',
+        avatar: user.avatar || ''
+      };
+    }
+
+    async function loadProfile() {
+      profileLoading.value = true;
+      try {
+        const response = await get('/auth/profile');
+        if (!response.success || !response.data) {
+          throw new Error(response.message || 'Không tải được thông tin tài khoản');
+        }
+        authStore.updateUser(response.data);
+        setProfileForm(response.data);
+      } catch (err) {
+        error(`Không thể tải thông tin tài khoản: ${err.message}`);
+      } finally {
+        profileLoading.value = false;
+      }
+    }
+
+    function beginProfileEdit() {
+      setProfileForm(currentUser.value);
+      profileErrors.value = {};
+      profileEditing.value = true;
+    }
+
+    function cancelProfileEdit() {
+      setProfileForm(currentUser.value);
+      profileErrors.value = {};
+      profileEditing.value = false;
+    }
+
+    function clearProfileError(field) {
+      if (!profileErrors.value[field]) return;
+      const nextErrors = { ...profileErrors.value };
+      delete nextErrors[field];
+      profileErrors.value = nextErrors;
+    }
+
+    function validateProfile() {
+      const values = {
+        fullName: profileForm.value.fullName.trim(),
+        email: profileForm.value.email.trim(),
+        phone: profileForm.value.phone.trim(),
+        department: profileForm.value.department.trim(),
+        avatar: profileForm.value.avatar.trim()
+      };
+      const errors = {};
+
+      if (values.fullName.length < 2) errors.fullName = 'Họ tên phải có ít nhất 2 ký tự.';
+      else if (values.fullName.length > 100) errors.fullName = 'Họ tên không được vượt quá 100 ký tự.';
+
+      if (!values.email) errors.email = 'Vui lòng nhập email.';
+      else if (values.email.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) {
+        errors.email = 'Email không hợp lệ (tối đa 100 ký tự).';
+      }
+
+      if (values.phone && (values.phone.length > 20 || !/^\+?[0-9\s().-]{7,20}$/.test(values.phone))) {
+        errors.phone = 'Số điện thoại phải có 7–20 ký tự số và định dạng hợp lệ.';
+      }
+
+      if (values.department.length > 100) errors.department = 'Phòng ban không được vượt quá 100 ký tự.';
+      if (values.avatar.length > 255) errors.avatar = 'Đường dẫn ảnh không được vượt quá 255 ký tự.';
+      else if (values.avatar) {
+        try {
+          const parsed = new URL(values.avatar);
+          if (!['http:', 'https:'].includes(parsed.protocol)) {
+            errors.avatar = 'Đường dẫn ảnh phải bắt đầu bằng http:// hoặc https://.';
+          }
+        } catch {
+          errors.avatar = 'Vui lòng nhập URL ảnh hợp lệ (http:// hoặc https://).';
+        }
+      }
+
+      profileErrors.value = errors;
+      if (Object.keys(errors).length) {
+        error(Object.values(errors)[0]);
+        return null;
+      }
+      return values;
+    }
+
     // Load data
     onMounted(async () => {
-      if (currentUser.value) {
-        profileForm.value.fullName = currentUser.value.fullName || '';
-        profileForm.value.email = currentUser.value.email || '';
-        profileForm.value.phone = currentUser.value.phone || '';
-      }
+      setProfileForm(currentUser.value);
+      await loadProfile();
       
       // Load from localStorage first
       const savedSystem = localStorage.getItem('systemSettings');
@@ -1335,15 +1468,21 @@ export default {
     
     // Methods
     async function saveProfile() {
+      if (!profileEditing.value) return;
+      const values = validateProfile();
+      if (!values) return;
+
       saving.value = true;
       try {
-        const response = await put('/auth/profile', { fullName: profileForm.value.fullName });
-        if (response.success) {
-          authStore.updateUser(profileForm.value);
-          success('Đã cập nhật thông tin');
-        } else {
-          error(response.message || 'Cập nhật thông tin thất bại');
+        const response = await put('/auth/profile', values);
+        if (!response.success || !response.data) {
+          throw new Error(response.message || 'Cập nhật thông tin thất bại.');
         }
+        authStore.updateUser(response.data);
+        setProfileForm(response.data);
+        profileErrors.value = {};
+        profileEditing.value = false;
+        success(response.message || 'Đã cập nhật thông tin tài khoản.');
       } catch (err) {
         error('Lỗi cập nhật: ' + err.message);
       } finally {
@@ -1738,22 +1877,6 @@ export default {
       }
     }
 
-    function triggerAvatarUpload() {
-      // Trigger file input
-    }
-
-    function handleAvatarUpload(event) {
-      const file = event.target.files[0];
-      if (file) {
-        // Handle avatar upload
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          profileForm.value.avatar = e.target.result;
-        };
-        reader.readAsDataURL(file);
-      }
-    }
-
     return {
       // Tabs
       activeTab,
@@ -1776,8 +1899,10 @@ export default {
       systemStatus,
       lastBackup,
       systemVersion,
-      lastLoginTime,
-      lastLoginIP,
+      profileLoading,
+      profileEditing,
+      profileErrors,
+      formatProfileDate,
       // Password
       showPassword,
       passwordStrength,
@@ -1816,6 +1941,9 @@ export default {
       // Computed
       getInitials,
       // Methods
+      beginProfileEdit,
+      cancelProfileEdit,
+      clearProfileError,
       saveProfile,
       changePassword,
       saveSystem,
@@ -1826,8 +1954,6 @@ export default {
       checkPasswordStrength,
       runBackup,
       cleanupStorage,
-      triggerAvatarUpload,
-      handleAvatarUpload,
       getStorageColor
     };
   }
@@ -1835,6 +1961,104 @@ export default {
 </script>
 
 <style scoped>
+.profile-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.profile-loading {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.profile-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.profile-fields {
+  min-width: 0;
+  margin: 0 0 28px;
+  padding: 0;
+  border: 0;
+}
+
+.profile-fields:disabled {
+  opacity: 1;
+}
+
+.profile-fields:disabled input {
+  background: #f7f9fb;
+  color: #475569;
+  cursor: default;
+}
+
+.profile-fields input[aria-invalid="true"] {
+  border-color: #dc2626;
+}
+
+.profile-field-error {
+  display: block;
+  margin: 5px 0 0;
+  color: #b91c1c;
+  font-size: 12px;
+}
+
+.profile-avatar-field {
+  grid-column: 1 / -1;
+}
+
+.account-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.account-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: #fbfcfd;
+}
+
+.account-detail strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .profile-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .profile-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .profile-actions .btn {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .account-details {
+    grid-template-columns: 1fr;
+  }
+}
+
 .settings-page {
   max-width: 100%;
   padding-bottom: 40px;
@@ -2085,6 +2309,7 @@ export default {
   color: #DC2626;
 }
 
+.user-badge.user,
 .user-badge.user {
   background: #E0F2FE;
   color: #0284C7;

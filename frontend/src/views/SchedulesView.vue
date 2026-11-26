@@ -164,18 +164,18 @@
               <div class="cron-builder">
                 <div class="form-row">
                   <div class="form-group">
-                    <label>Phút</label>
-                    <select v-model="cronBuilder.minute" @change="updateCronExpression">
-                      <option v-for="m in 60" :key="m-1" :value="m-1">{{ String(m-1).padStart(2, '0') }}</option>
-                      <option value="*">Mỗi phút</option>
-                    </select>
-                  </div>
-                  
-                  <div class="form-group">
                     <label>Giờ</label>
                     <select v-model="cronBuilder.hour" @change="updateCronExpression">
                       <option v-for="h in 24" :key="h-1" :value="h-1">{{ String(h-1).padStart(2, '0') }}</option>
                       <option value="*">Mỗi giờ</option>
+                    </select>
+                  </div>
+
+                  <div class="form-group">
+                    <label>Phút</label>
+                    <select v-model="cronBuilder.minute" @change="updateCronExpression">
+                      <option v-for="m in 60" :key="m-1" :value="m-1">{{ String(m-1).padStart(2, '0') }}</option>
+                      <option value="*">Mỗi phút</option>
                     </select>
                   </div>
                 </div>

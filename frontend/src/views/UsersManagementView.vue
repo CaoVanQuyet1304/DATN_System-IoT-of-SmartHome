@@ -12,7 +12,7 @@
             <h1 class="page-title">Quản lý truy cập người dùng</h1>
             <p class="page-description">
               Kiểm tra và cấu hình quyền hạn trong hệ thống Monolith IoT.
-              Quản lý vai trò vận hành và giao thức bảo mật từ trung tâm điều khiển.
+              Quản lý vai trò người dùng và giao thức bảo mật từ trung tâm điều khiển.
             </p>
           </div>
         </div>
@@ -66,7 +66,7 @@
             <select v-model="roleFilter" class="filter-select">
               <option value="">Tất cả vai trò</option>
               <option value="admin">Admin</option>
-              <option value="operator">Operator</option>
+              <option value="user">Người dùng</option>
             </select>
             <select v-model="statusFilter" class="filter-select">
               <option value="">Tất cả trạng thái</option>
@@ -122,13 +122,13 @@
                 </td>
                 <td class="col-actions">
                   <div class="action-buttons">
-                    <button class="btn-icon" @click="viewUserDetail(user)" title="Chi tiết">
+                    <button class="btn-icon action-view" @click="viewUserDetail(user)" title="Chi tiết">
                       <i class="bi bi-eye"></i>
                     </button>
-                    <button class="btn-icon" @click="editUser(user)" title="Sửa">
+                    <button class="btn-icon action-edit" @click="editUser(user)" title="Sửa">
                       <i class="bi bi-pencil"></i>
                     </button>
-                    <button class="btn-icon" @click="toggleUserStatus(user)" :title="user.isActive ? 'Vô hiệu hóa' : 'Kích hoạt'">
+                    <button class="btn-icon action-toggle" @click="toggleUserStatus(user)" :title="user.isActive ? 'Vô hiệu hóa' : 'Kích hoạt'">
                       <i :class="user.isActive ? 'bi bi-pause-circle' : 'bi bi-play-circle'"></i>
                     </button>
                     <button class="btn-icon btn-delete" @click="confirmDeleteUser(user)" title="Xóa">
@@ -245,7 +245,7 @@
               <div class="form-group">
                 <label>Vai trò</label>
                 <select v-model="newUser.role" required>
-                  <option value="operator">Operator (thiết bị được cấp quyền)</option>
+                  <option value="user">Người dùng</option>
                   <option value="admin">Admin (toàn quyền)</option>
                 </select>
               </div>
@@ -291,7 +291,7 @@
               <label>Vai trò</label>
               <select v-model="selectedUserForPermissions.role" class="form-select">
                 <option value="admin">Admin</option>
-                <option value="operator">Operator</option>
+                <option value="user">Người dùng</option>
               </select>
             </div>
             <div v-if="selectedUserForPermissions" class="form-group">
@@ -532,7 +532,7 @@ export default {
       fullName: '',
       email: '',
       password: '',
-      role: 'operator'
+      role: 'user'
     });
     
     const selectedUserForPermissions = ref(null);
@@ -640,7 +640,7 @@ export default {
     function getRoleLabel(role) {
       const labels = {
         'admin': 'ADMIN',
-        'operator': 'OPERATOR'
+        'user': 'USER'
       };
       return labels[role] || role.toUpperCase();
     }
@@ -813,7 +813,7 @@ export default {
         await usersStore.createUser(newUser.value);
         success('Tạo người dùng thành công');
         showAddUserModal.value = false;
-        newUser.value = { fullName: '', email: '', password: '', role: 'operator' };
+        newUser.value = { fullName: '', email: '', password: '', role: 'user' };
       } catch (err) {
         error(err.message || 'Không thể tạo người dùng');
       }
@@ -985,6 +985,21 @@ export default {
   gap: 12px;
 }
 
+.users-management-page .header-actions > .btn {
+  border: 1px solid #0095ad;
+  background: #0095ad;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 149, 173, 0.24);
+}
+
+.users-management-page .header-actions > .btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #00839a;
+  background: #00839a;
+  color: #fff;
+  box-shadow: 0 5px 14px rgba(0, 131, 154, 0.28);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -994,8 +1009,8 @@ export default {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  border: none;
-  transition: all 0.2s;
+  border: 1px solid transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
 .btn-primary {
@@ -1003,37 +1018,39 @@ export default {
   align-items: center;
   gap: 8px;
   padding: 15px 23px;
-  background: linear-gradient(135deg, #007C9A 0%, #00A3C4 100%);
+  background: var(--primary-color);
   color: white;
   border: none;
-  border-radius: 12px;
+  border-radius: 8px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 14px rgba(0, 124, 154, 0.3);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  box-shadow: 0 2px 6px rgba(0, 61, 77, 0.14);
   white-space: nowrap;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(0, 124, 154, 0.4);
-  background: linear-gradient(135deg, #006880 0%, #0090ad 100%);
+  box-shadow: 0 4px 10px rgba(0, 61, 77, 0.2);
+  background: var(--primary-dark);
 }
 
-.btn-primary:active {
+.btn-primary:active:not(:disabled) {
   transform: translateY(0);
-  box-shadow: 0 2px 8px rgba(0, 124, 154, 0.3);
+  box-shadow: 0 1px 3px rgba(0, 61, 77, 0.18);
 }
 
 .btn-secondary {
-  background: white;
-  color: #1E293B;
-  border: 1px solid #E2E8F0;
+  border-color: #dce7ea;
+  background: #f1f6f7;
+  color: var(--text-primary);
 }
 
-.btn-secondary:hover {
-  background: #F8FAFC;
+.btn-secondary:hover:not(:disabled) {
+  border-color: #a9cbd1;
+  background: #e4f0f2;
+  color: var(--primary-dark);
 }
 
 /* Stats Grid */
@@ -1245,7 +1262,7 @@ export default {
   color: #DC2626;
 }
 
-.role-operator {
+.role-user {
   background: #FEF3C7;
   color: #D97706;
 }
@@ -1298,24 +1315,63 @@ export default {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: #64748B;
+  border: 1px solid #e1eaed;
+  background: #f6f9fa;
+  color: #526579;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 
 .btn-icon:hover {
-  background: #F1F5F9;
-  color: #1E293B;
+  transform: translateY(-1px);
+  border-color: #b6d2d7;
+  background: #e5f1f3;
+  color: var(--primary-dark);
 }
 
 .btn-delete:hover {
-  background: #FEE2E2;
-  color: #DC2626;
+  border-color: #f0b5b5;
+  background: #fee9e9;
+  color: #a52f2f;
+}
+
+.btn-icon.action-view {
+  border-color: #c9e2e6;
+  background: #edf6f7;
+  color: #00677d;
+}
+
+.btn-icon.action-view:hover {
+  border-color: #9dcbd2;
+  background: #dceef1;
+  color: #004a5c;
+}
+
+.btn-icon.action-edit {
+  border-color: #d8dced;
+  background: #f2f3f9;
+  color: #59658c;
+}
+
+.btn-icon.action-edit:hover {
+  border-color: #c3cbe3;
+  background: #e7eaf4;
+  color: #414d78;
+}
+
+.btn-icon.action-toggle {
+  border-color: #eadbbd;
+  background: #fbf6eb;
+  color: #8a641c;
+}
+
+.btn-icon.action-toggle:hover {
+  border-color: #e4c98f;
+  background: #f7edda;
+  color: #72500f;
 }
 
 /* Pagination */
@@ -1353,8 +1409,9 @@ export default {
 }
 
 .btn-page:hover:not(:disabled) {
-  background: #F8FAFC;
-  border-color: #CBD5E1;
+  background: #eaf3f5;
+  border-color: #a9cbd1;
+  color: var(--primary-dark);
 }
 
 .btn-page.active {

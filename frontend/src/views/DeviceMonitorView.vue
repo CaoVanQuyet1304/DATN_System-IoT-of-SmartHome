@@ -13,9 +13,10 @@
         </div>
         <label class="range-control">
           Khoảng thời gian
-          <select v-model.number="selectedHours">
-            <option :value="1">1 giờ qua</option>
-            <option :value="24">24 giờ qua</option>
+          <select v-model="selectedRange">
+            <option v-for="range in timeRanges" :key="range.value" :value="range.value">
+              {{ range.label }}
+            </option>
           </select>
         </label>
       </header>
@@ -23,7 +24,7 @@
       <div v-if="loadError" class="state-message error-message" role="alert">
         <i class="bi bi-exclamation-circle"></i>
         {{ loadError }}
-        <button type="button" @click="loadMonitor">Thử lại</button>
+        <button type="button" @click="loadMonitor()">Thử lại</button>
       </div>
       <div v-else-if="isLoading" class="state-message">
         <i class="bi bi-arrow-repeat spin"></i>
@@ -73,7 +74,7 @@
             <div class="sensor-heading">
               <div>
                 <h2>{{ sensor.label }}</h2>
-                <span>{{ sensor.count.toLocaleString('vi-VN') }} mẫu trong {{ selectedHours }} giờ</span>
+                <span>{{ sensor.count.toLocaleString('vi-VN') }} mẫu trong {{ activeRange.durationLabel }}</span>
               </div>
               <strong class="average-value">
                 {{ formatValue(sensor.average, sensor.unit) }}
@@ -99,7 +100,7 @@
         </section>
         <div v-else class="state-message">
           <i class="bi bi-graph-down"></i>
-          Không có dữ liệu cảm biến trong {{ selectedHours }} giờ gần đây.
+          Không có dữ liệu cảm biến trong {{ activeRange.durationLabel }} gần đây.
         </div>
       </template>
     </main>
@@ -107,7 +108,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Chart from 'chart.js/auto'
 import Layout from '../components/Layout/Layout.vue'
@@ -117,12 +118,21 @@ const router = useRouter()
 const device = ref(null)
 const sensorStats = ref([])
 const sensorRecords = ref([])
-const selectedHours = ref(24)
+const timeRanges = [
+  { value: '15m', label: '15 phút qua', durationLabel: '15 phút', hours: 0.25, points: 15, tickMs: 60 * 1000 },
+  { value: '1h', label: '1 giờ qua', durationLabel: '1 giờ', hours: 1, points: 12, tickMs: 5 * 60 * 1000 },
+  { value: '6h', label: '6 giờ qua', durationLabel: '6 giờ', hours: 6, points: 12, tickMs: 30 * 60 * 1000 },
+  { value: '12h', label: '12 giờ qua', durationLabel: '12 giờ', hours: 12, points: 12, tickMs: 60 * 60 * 1000 },
+  { value: '24h', label: '24 giờ qua', durationLabel: '24 giờ', hours: 24, points: 12, tickMs: 2 * 60 * 60 * 1000 }
+]
+const selectedRange = ref('15m')
+const activeRange = computed(() => timeRanges.find(range => range.value === selectedRange.value) || timeRanges[4])
 const isLoading = ref(false)
 const loadError = ref('')
 const canvasRefs = new Map()
 const chartInstances = new Map()
 let loadSequence = 0
+let refreshTimer
 
 const sensorLabels = {
   temperature: 'Nhiệt độ',
@@ -197,15 +207,16 @@ function renderCharts() {
           borderColor: color,
           backgroundColor: 'rgba(7, 134, 160, 0.12)',
           fill: true,
-          tension: 0.3,
-          pointRadius: sensor.records.length > 100 ? 0 : 2,
+          tension: 0,
+          pointRadius: 2,
           pointHoverRadius: 5,
-          borderWidth: 2
+          borderWidth: 1.5
         }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        parsing: false,
         interaction: { intersect: false, mode: 'index' },
         plugins: {
           legend: { display: false },
@@ -220,14 +231,19 @@ function renderCharts() {
           x: {
             grid: { display: false },
             type: 'linear',
+            min: Date.now() - activeRange.value.hours * 60 * 60 * 1000,
+            max: Date.now(),
             ticks: {
-              maxTicksLimit: 6,
-              maxRotation: 0,
-              callback: value => new Date(value).toLocaleString('vi-VN', {
-                hour: '2-digit',
-                minute: '2-digit',
-                ...(selectedHours.value === 24 ? { day: '2-digit', month: '2-digit' } : {})
-              })
+              stepSize: activeRange.value.tickMs,
+              autoSkip: false,
+              minRotation: 45,
+              maxRotation: 60,
+              callback: value => {
+                const date = new Date(value)
+                return activeRange.value.hours >= 24
+                  ? date.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+                  : date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+              }
             }
           },
           y: {
@@ -253,33 +269,39 @@ async function requestJson(url) {
   return result.data
 }
 
-async function loadMonitor() {
+async function loadMonitor(silent = false) {
   const sequence = ++loadSequence
   const id = route.params.id
-  isLoading.value = true
+  if (!silent) isLoading.value = true
   loadError.value = ''
   try {
     const [deviceResult, statsResult, sensorResult] = await Promise.all([
       requestJson(`/api/devices/${id}`),
-      requestJson(`/api/devices/${id}/sensor-summary?hours=${selectedHours.value}`),
-      requestJson(`/api/sensor-data?deviceId=${encodeURIComponent(id)}&hours=${selectedHours.value}&points=240`)
+      requestJson(`/api/devices/${id}/sensor-summary?hours=${activeRange.value.hours}`),
+      requestJson(`/api/sensor-data?deviceId=${encodeURIComponent(id)}&hours=${activeRange.value.hours}&points=${activeRange.value.points}`)
     ])
     if (sequence !== loadSequence) return
     device.value = deviceResult
     sensorStats.value = statsResult
     sensorRecords.value = sensorResult
-    isLoading.value = false
+    if (!silent) isLoading.value = false
     await nextTick()
     if (sequence === loadSequence) renderCharts()
   } catch (error) {
     if (sequence === loadSequence) loadError.value = error.message || 'Không thể tải dữ liệu thiết bị'
   } finally {
-    if (sequence === loadSequence) isLoading.value = false
+    if (sequence === loadSequence && !silent) isLoading.value = false
   }
 }
 
-watch([() => route.params.id, selectedHours], loadMonitor, { immediate: true })
-onUnmounted(destroyCharts)
+watch([() => route.params.id, selectedRange], () => loadMonitor(), { immediate: true })
+onMounted(() => {
+  refreshTimer = setInterval(() => loadMonitor(true), 10000)
+})
+onUnmounted(() => {
+  clearInterval(refreshTimer)
+  destroyCharts()
+})
 </script>
 
 <style scoped>

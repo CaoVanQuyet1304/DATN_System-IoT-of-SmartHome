@@ -248,7 +248,7 @@
                   <div class="action-buttons">
                     <button 
                       v-if="alert.status !== 'acknowledged' && alert.status !== 'resolved'"
-                      class="btn-icon"
+                      class="btn-icon acknowledge"
                       @click="handleAcknowledge(alert)"
                       title="Xác nhận"
                     >
@@ -256,14 +256,14 @@
                     </button>
                     <button 
                       v-if="alert.status !== 'resolved'"
-                      class="btn-icon success"
+                      class="btn-icon success resolve"
                       @click="handleResolve(alert)"
                       title="Xử lý cảnh báo"
                     >
                       <i class="bi bi-check-all"></i>
                     </button>
                     <button 
-                      class="btn-icon"
+                      class="btn-icon details"
                       @click="viewAlertDetail(alert)"
                       title="Xem chi tiết"
                     >
@@ -338,7 +338,7 @@
 </template>
 
 <script>
-import { ref, computed, onMounted, onUnmounted, inject } from 'vue';
+import { ref, computed, onMounted, onUnmounted, inject, watch } from 'vue';
   import Layout from '../components/Layout/Layout.vue';
 import AlertDetailModal from '../components/History/AlertDetailModal.vue';
 import AlertResolveModal from '../components/Alerts/AlertResolveModal.vue';
@@ -368,122 +368,38 @@ export default {
     const dateTo = ref('');
     const currentPage = ref(1);
     const itemsPerPage = ref(10);
+    const historyAlerts = ref([]);
+    const historyPagination = ref({ page: 1, limit: 10, total: 0, totalPages: 0 });
     const selectedAlerts = ref([]);
     const selectedAlert = ref(null);
     const alertToResolve = ref(null);
     const sortField = ref('triggeredAt');
     const sortOrder = ref('desc');
 
-    // Real trend data calculated from alerts
     const alertsTrend = computed(() => {
-      const alerts = allAlerts.value;
-      if (alerts.length < 2) return 0;
-      
-      const now = new Date();
-      const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      const twoWeeksAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
-      
-      const thisWeek = alerts.filter(a => new Date(a.createdAt) >= oneWeekAgo).length;
-      const lastWeek = alerts.filter(a => {
-        const date = new Date(a.createdAt);
-        return date >= twoWeeksAgo && date < oneWeekAgo;
-      }).length;
-      
+      const { thisWeek, lastWeek } = alertsStore.alertSummary.value;
       if (lastWeek === 0) return thisWeek > 0 ? 100 : 0;
       return Math.round(((thisWeek - lastWeek) / lastWeek) * 100);
     });
 
     // Computed
-    const allAlerts = computed(() => alertsStore.allAlerts.value);
+    const allAlerts = computed(() => historyAlerts.value);
     const devicesList = computed(() => devicesStore.allDevices.value || []);
 
-    const filteredAlerts = computed(() => {
-      let result = [...allAlerts.value];
-
-      // Search filter
-      if (searchQuery.value) {
-        const query = searchQuery.value.toLowerCase();
-        result = result.filter(a =>
-          (a.device?.name || '').toLowerCase().includes(query) ||
-          (a.deviceCode || '').toLowerCase().includes(query) ||
-          (a.message || '').toLowerCase().includes(query) ||
-          String(a.id).includes(query)
-        );
-      }
-
-      // Device filter
-      if (deviceFilter.value !== 'all') {
-        result = result.filter(a =>
-          a.deviceId === deviceFilter.value ||
-          a.device?.id === deviceFilter.value
-        );
-      }
-
-      // Alert type filter
-      if (alertTypeFilter.value !== 'all') {
-        result = result.filter(a => a.alertType === alertTypeFilter.value);
-      }
-
-      if (severityFilter.value !== 'all') {
-        result = result.filter(a => a.severity === severityFilter.value);
-      }
-
-      if (statusFilter.value !== 'all') {
-        result = result.filter(a => a.status === statusFilter.value);
-      }
-
-      if (dateFrom.value) {
-        const fromDate = new Date(dateFrom.value + 'T00:00:00');
-        result = result.filter(a => {
-          const alertDate = new Date(a.createdAt || a.triggeredAt);
-          return alertDate >= fromDate;
-        });
-      }
-
-      if (dateTo.value) {
-        const toDate = new Date(dateTo.value + 'T23:59:59');
-        result = result.filter(a => {
-          const alertDate = new Date(a.createdAt || a.triggeredAt);
-          return alertDate <= toDate;
-        });
-      }
-
-      // Sorting
-      result.sort((a, b) => {
-        let aVal = a[sortField.value];
-        let bVal = b[sortField.value];
-
-        if (sortField.value === 'createdAt' || sortField.value === 'triggeredAt') {
-          aVal = new Date(aVal || a.createdAt).getTime();
-          bVal = new Date(bVal || b.createdAt).getTime();
-        }
-
-        if (sortOrder.value === 'asc') {
-          return aVal > bVal ? 1 : -1;
-        } else {
-          return aVal < bVal ? 1 : -1;
-        }
-      });
-
-      return result;
-    });
+    const filteredAlerts = computed(() => allAlerts.value);
 
     const paginatedAlerts = computed(() => {
-      const start = (currentPage.value - 1) * itemsPerPage.value;
-      const end = start + itemsPerPage.value;
-      return filteredAlerts.value.slice(start, end);
+      return filteredAlerts.value;
     });
 
-    const totalPages = computed(() =>
-      Math.ceil(filteredAlerts.value.length / itemsPerPage.value) || 1
-    );
+    const totalPages = computed(() => Math.max(1, historyPagination.value.totalPages || 1));
 
-    const paginationStart = computed(() =>
-      (currentPage.value - 1) * itemsPerPage.value + 1
-    );
+    const paginationStart = computed(() => historyPagination.value.total === 0
+      ? 0
+      : (currentPage.value - 1) * itemsPerPage.value + 1);
 
     const paginationEnd = computed(() =>
-      Math.min(currentPage.value * itemsPerPage.value, filteredAlerts.value.length)
+      Math.min(currentPage.value * itemsPerPage.value, historyPagination.value.total)
     );
 
     const visiblePages = computed(() => {
@@ -503,39 +419,20 @@ export default {
     });
 
     // Stats
-    const totalAlerts = computed(() => allAlerts.value.length);
-
-    const pendingAlerts = computed(() =>
-      allAlerts.value.filter(a => a.status !== 'resolved').length
-    );
+    const totalAlerts = computed(() => alertsStore.alertSummary.value.total);
+    const pendingAlerts = computed(() => alertsStore.alertSummary.value.pending);
 
     const pendingPercent = computed(() =>
       totalAlerts.value > 0 ? Math.round((pendingAlerts.value / totalAlerts.value) * 100) : 0
     );
 
-    const criticalAlerts = computed(() =>
-      allAlerts.value.filter(a => a.severity === 'critical' && a.status !== 'resolved').length
-    );
-
-    const resolvedToday = computed(() => {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      return allAlerts.value.filter(a =>
-        a.status === 'resolved' &&
-        new Date(a.resolvedAt || a.updatedAt) >= today
-      ).length;
-    });
+    const criticalAlerts = computed(() => alertsStore.alertSummary.value.criticalPending);
+    const resolvedToday = computed(() => alertsStore.alertSummary.value.resolvedToday);
 
     const resolveRate = computed(() => {
-      const todayAlerts = allAlerts.value.filter(a => {
-        const alertDate = new Date(a.createdAt);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        return alertDate >= today;
-      });
-      if (todayAlerts.length === 0) return 100;
-      const resolvedToday = todayAlerts.filter(a => a.status === 'resolved').length;
-      return Math.round((resolvedToday / todayAlerts.length) * 100);
+      const { todayTotal, todayResolved } = alertsStore.alertSummary.value;
+      if (todayTotal === 0) return 100;
+      return Math.round((todayResolved / todayTotal) * 100);
     });
 
     // Selection
@@ -590,15 +487,74 @@ export default {
     }
 
     // Methods
-    async function refreshData() {
+    async function loadAlertsPage() {
       isLoading.value = true;
       try {
-        await Promise.all([
-          alertsStore.fetchAlerts(),
-          devicesStore.fetchDevices()
-        ]);
+        let requestedPage = currentPage.value;
+        let result;
+
+        while (true) {
+          const query = new URLSearchParams({
+            page: String(requestedPage),
+            limit: String(itemsPerPage.value),
+            sortField: sortField.value,
+            sortOrder: sortOrder.value
+          });
+          const filters = {
+            search: searchQuery.value.trim(),
+            deviceId: deviceFilter.value,
+            alertType: alertTypeFilter.value,
+            severity: severityFilter.value,
+            status: statusFilter.value,
+            dateFrom: dateFrom.value,
+            dateTo: dateTo.value
+          };
+          Object.entries(filters).forEach(([key, value]) => {
+            if (value && value !== 'all') query.set(key, value);
+          });
+
+          const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+          const response = await fetch(`/api/alerts?${query}`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+          });
+          const data = await response.json();
+          if (!response.ok || !data.success) {
+            throw new Error(data.message || 'Lỗi tải danh sách cảnh báo');
+          }
+
+          result = data;
+          const lastPage = data.pagination?.totalPages || 0;
+          if (requestedPage > lastPage && requestedPage !== Math.max(1, lastPage)) {
+            requestedPage = Math.max(1, lastPage);
+            currentPage.value = requestedPage;
+            continue;
+          }
+          break;
+        }
+
+        historyAlerts.value = result.data || [];
+        historyPagination.value = result.pagination || {
+          page: currentPage.value,
+          limit: itemsPerPage.value,
+          total: historyAlerts.value.length,
+          totalPages: 1
+        };
+      } catch (err) {
+        error('Không tải được danh sách cảnh báo: ' + err.message);
       } finally {
         isLoading.value = false;
+      }
+    }
+
+    async function refreshData() {
+      try {
+        await Promise.all([
+          loadAlertsPage(),
+          devicesStore.fetchDevices(),
+          alertsStore.fetchAlertSummary()
+        ]);
+      } catch (err) {
+        error('Không thể làm mới dữ liệu: ' + err.message);
       }
     }
 
@@ -614,13 +570,51 @@ export default {
     }
 
     function goToPage(page) {
-      currentPage.value = page;
+      if (page >= 1 && page <= totalPages.value && page !== currentPage.value) {
+        currentPage.value = page;
+      }
     }
+
+    let searchDebounce;
+    watch(searchQuery, () => {
+      clearTimeout(searchDebounce);
+      if (currentPage.value !== 1) {
+        currentPage.value = 1;
+        return;
+      }
+      searchDebounce = setTimeout(() => loadAlertsPage(), 300);
+    });
+
+    watch(
+      [
+        currentPage,
+        itemsPerPage,
+        sortField,
+        sortOrder,
+        deviceFilter,
+        alertTypeFilter,
+        severityFilter,
+        statusFilter,
+        dateFrom,
+        dateTo
+      ],
+      (next, previous) => {
+        if (next.slice(1).some((value, index) => value !== previous[index + 1])) {
+          if (currentPage.value !== 1) {
+            currentPage.value = 1;
+            return;
+          }
+          clearSelection();
+        }
+        loadAlertsPage();
+      }
+    );
 
     async function handleAcknowledge(alert) {
       try {
         await alertsStore.acknowledgeAlert(alert.id);
         success('Đã xác nhận cảnh báo');
+        await loadAlertsPage();
       } catch (err) {
         error('Xác nhận cảnh báo thất bại: ' + err.message);
       }
@@ -636,6 +630,7 @@ export default {
         await alertsStore.resolveAlert(alertId, note);
         success('Đã xử lý cảnh báo thành công');
         alertToResolve.value = null;
+        await loadAlertsPage();
       } catch (err) {
         error('Xử lý cảnh báo thất bại: ' + err.message);
       }
@@ -652,6 +647,7 @@ export default {
         ));
         success(`Đã xác nhận ${selectedAlerts.value.length} cảnh báo`);
         clearSelection();
+        await loadAlertsPage();
       } catch (err) {
         error('Xác nhận hàng loạt thất bại: ' + err.message);
       }
@@ -664,6 +660,7 @@ export default {
         ));
         success(`Đã đóng ${selectedAlerts.value.length} cảnh báo`);
         clearSelection();
+        await loadAlertsPage();
       } catch (err) {
         error('Đóng hàng loạt thất bại: ' + err.message);
       }
@@ -818,10 +815,18 @@ export default {
     // Socket handlers
     function handleNewAlert(alert) {
       alertsStore.addAlert(alert);
+      loadAlertsPage();
+      alertsStore.fetchAlertSummary().catch((error) => {
+        console.error('[History] Không tải được số liệu cảnh báo:', error.message);
+      });
     }
 
     function handleAlertUpdate(alert) {
       alertsStore.updateAlert(alert);
+      loadAlertsPage();
+      alertsStore.fetchAlertSummary().catch((error) => {
+        console.error('[History] Không tải được số liệu cảnh báo:', error.message);
+      });
     }
 
     const router = inject('router');
@@ -846,6 +851,7 @@ export default {
     });
 
     onUnmounted(() => {
+      clearTimeout(searchDebounce);
       socketUnsubscribes.forEach(unsub => unsub?.());
       socketUnsubscribes.length = 0;
     });
@@ -980,6 +986,21 @@ export default {
 .header-actions {
   display: flex;
   gap: 12px;
+}
+
+.history-page .header-actions > .btn {
+  border: 1px solid #0095ad;
+  background: #0095ad;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 149, 173, 0.24);
+}
+
+.history-page .header-actions > .btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #00839a;
+  background: #00839a;
+  color: #fff;
+  box-shadow: 0 5px 14px rgba(0, 131, 154, 0.28);
 }
 
 /* ==================== ENHANCED STATS GRID ==================== */
@@ -1198,8 +1219,8 @@ export default {
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  border: none;
-  transition: all 0.2s;
+  border: 1px solid transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
 .btn-primary {
@@ -1207,65 +1228,75 @@ export default {
   align-items: center;
   gap: 8px;
   padding: 15px 23px;
-  background: linear-gradient(135deg, #007C9A 0%, #00A3C4 100%);
+  background: var(--primary-color);
   color: white;
   border: none;
-  border-radius: 12px;
+  border-radius: 10px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 14px rgba(0, 124, 154, 0.3);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  box-shadow: 0 2px 6px rgba(0, 61, 77, 0.14);
   white-space: nowrap;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(0, 124, 154, 0.4);
-  background: linear-gradient(135deg, #006880 0%, #0090ad 100%);
+  box-shadow: 0 4px 10px rgba(0, 61, 77, 0.2);
+  background: var(--primary-dark);
 }
 
-.btn-primary:active {
+.btn-primary:active:not(:disabled) {
   transform: translateY(0);
-  box-shadow: 0 2px 8px rgba(0, 124, 154, 0.3);
+  box-shadow: 0 1px 3px rgba(0, 61, 77, 0.18);
 }
 
 .btn-secondary {
-  background: var(--bg-secondary);
+  background: #f1f6f7;
   color: var(--text-primary);
-  border: 1px solid var(--border-color);
+  border-color: #dce7ea;
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: var(--border-color);
+  border-color: #a9cbd1;
+  background: #e4f0f2;
+  color: var(--primary-dark);
 }
 
 .btn-warning {
-  background: #F59E0B;
-  color: white;
+  border-color: #ead7ad;
+  background: #fbf5e9;
+  color: #805b16;
 }
 
-.btn-warning:hover {
-  background: #D97706;
+.btn-warning:hover:not(:disabled) {
+  border-color: #dfc181;
+  background: #f5e9ce;
+  color: #68460c;
 }
 
 .btn-success {
-  background: #059669;
-  color: white;
+  border-color: #bfe0ce;
+  background: #edf7f1;
+  color: #176b45;
 }
 
-.btn-success:hover {
-  background: #047857;
+.btn-success:hover:not(:disabled) {
+  border-color: #9dcfb2;
+  background: #ddf0e5;
+  color: #125638;
 }
 
 .btn-ghost {
+  border-color: #e1eaed;
   background: transparent;
   color: var(--text-secondary);
 }
 
-.btn-ghost:hover {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
+.btn-ghost:hover:not(:disabled) {
+  border-color: #c9dfe3;
+  background: #edf6f7;
+  color: var(--primary-dark);
 }
 
 .btn:disabled {
@@ -1277,24 +1308,58 @@ export default {
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
+  border: 1px solid #e1eaed;
+  background: #f6f9fa;
+  color: #526579;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 
 .btn-icon:hover {
-  background: var(--bg-secondary);
+  border-color: #b6d2d7;
+  background: #e5f1f3;
   color: var(--primary-color);
 }
 
-.btn-icon.success:hover {
-  background: #D1FAE5;
-  color: #059669;
+.btn-icon.acknowledge {
+  border-color: #ead7ad;
+  background: #fbf5e9;
+  color: #805b16;
+}
+
+.btn-icon.acknowledge:hover {
+  border-color: #dfc181;
+  background: #f5e9ce;
+  color: #68460c;
+}
+
+.btn-icon.success,
+.btn-icon.resolve {
+  border-color: #bfe0ce;
+  background: #edf7f1;
+  color: #176b45;
+}
+
+.btn-icon.success:hover,
+.btn-icon.resolve:hover {
+  border-color: #9dcfb2;
+  background: #ddf0e5;
+  color: #125638;
+}
+
+.btn-icon.details {
+  border-color: #c9e2e6;
+  background: #edf6f7;
+  color: #00677d;
+}
+
+.btn-icon.details:hover {
+  border-color: #9dcbd2;
+  background: #dceef1;
+  color: #004a5c;
 }
 
 /* ==================== ALERTS TABLE ==================== */

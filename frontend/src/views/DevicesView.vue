@@ -37,7 +37,7 @@
         <select v-model="statusFilter" class="filter-select">
           <option value="all">Tất cả trạng thái</option>
           <option value="online">Đang hoạt động</option>
-          <option value="offline">Offline</option>
+          <option value="offline">Ngắt kết nối</option>
         </select>
         <select v-model="typeFilter" class="filter-select">
           <option value="all">Tất cả loại</option>
@@ -54,7 +54,7 @@
         <button v-if="isAdmin" class="btn btn-secondary group-manager-btn" @click="openGroupManager">
           <i class="bi bi-grid"></i> Quản lý nhóm
         </button>
-        <button class="btn btn-secondary" @click="refreshData">
+        <button class="btn btn-secondary btn-refresh" @click="refreshData" title="Làm mới danh sách">
           <i class="bi bi-arrow-clockwise" :class="{ 'spin': isLoading }"></i>
         </button>
       </div>
@@ -64,14 +64,14 @@
         <table class="devices-table" v-if="paginatedDevices.length > 0">
           <thead>
             <tr>
-              <th class="col-device-id">DEVICE ID</th>
-              <th class="col-name">NAME</th>
-              <th class="col-type">TYPE</th>
-              <th class="col-status">STATUS</th>
-              <th class="col-active">NOTICATION</th>
-              <th class="col-battery">BATTERY</th>
-              <th class="col-last-seen">LAST SEEN</th>
-              <th class="col-actions">ACTIONS</th>
+              <th class="col-device-id">Mã thiết bị</th>
+              <th class="col-name">Thiết bị</th>
+              <th class="col-type">Loại thiết bị</th>
+              <th class="col-status">Kết nối</th>
+              <th class="col-active">Giám sát</th>
+              <th>Nguồn / Pin</th>
+              <th class="col-last-seen">Hoạt động gần nhất</th>
+              <th class="col-actions">Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -88,8 +88,20 @@
               </td>
               <td class="col-name">
                 <div class="device-name-cell">
-                  <div class="device-name">{{ device.name }}</div>
-                  <div class="device-location">{{ device.location || '-' }}</div>
+                  <img
+                    v-if="device.imageUrl"
+                    :src="device.imageUrl"
+                    :alt="`Ảnh ${device.name}`"
+                    class="device-image-thumb"
+                    loading="lazy"
+                  >
+                  <span v-else class="device-image-placeholder">
+                    <i class="bi bi-cpu"></i>
+                  </span>
+                  <div class="device-name-cell-text">
+                    <div class="device-name">{{ device.name || 'Chưa đặt tên' }}</div>
+                    <div class="device-location">{{ device.location || 'Chưa cập nhật vị trí' }}</div>
+                  </div>
                 </div>
               </td>
               <td class="col-type">
@@ -100,7 +112,7 @@
               <td class="col-status">
                 <div class="status-cell" :class="device.isOnline ? 'online' : 'offline'">
                   <span class="status-dot"></span>
-                  <span class="status-text">{{ device.isOnline ? 'Online' : 'Offline' }}</span>
+                  <span class="status-text">{{ device.isOnline ? 'Đang kết nối' : 'Ngoại tuyến' }}</span>
                 </div>
               </td>
               <td class="col-active">
@@ -109,52 +121,58 @@
                   class="btn-icon"
                   :class="device.isActive !== false ? 'active' : 'inactive'"
                   @click="toggleDeviceActive(device)"
-                  :title="device.isActive !== false ? 'Tắt thông báo' : 'Bật thông báo'"
+                  :title="device.isActive !== false ? 'Tắt giám sát và xử lý dữ liệu' : 'Bật giám sát và xử lý dữ liệu'"
                 >
                   <i :class="device.isActive !== false ? 'bi bi-toggle-on' : 'bi bi-toggle-off'"></i>
                 </button>
                 <span v-else class="active-badge" :class="device.isActive !== false ? 'active' : 'inactive'">
-                  {{ device.isActive !== false ? 'On' : 'Off' }}
+                  {{ device.isActive !== false ? 'Đang bật' : 'Đã tắt' }}
                 </span>
               </td>
-              <td class="col-battery">
+              <td class="col-power">
                 <div class="battery-cell" v-if="device.batteryLevel !== null && device.batteryLevel !== undefined">
                   <div class="battery-bar">
                     <div class="battery-fill" :style="{ width: device.batteryLevel + '%' }" :class="getBatteryClass(device.batteryLevel)"></div>
                   </div>
                   <span class="battery-text">{{ device.batteryLevel }}%</span>
                 </div>
-                <span v-else-if="device.powerStatus" class="power-status">
+                <span v-if="device.powerStatus" class="power-status">
                   <i class="bi bi-lightning-charge"></i> {{ device.powerStatus }}
                 </span>
-                <span v-else>-</span>
+                <span v-if="(device.batteryLevel === null || device.batteryLevel === undefined) && !device.powerStatus" class="table-muted">
+                  Chưa cập nhật
+                </span>
               </td>
               <td class="col-last-seen">
-                <span class="last-seen" :class="{ 'recent': isRecent(device.lastSeen) }">
-                  {{ formatLastSeen(device.lastSeen) }}
+                <span
+                  class="last-seen"
+                  :class="{ 'recent': device.isOnline && isRecent(device.lastSeenAt) }"
+                  :title="formatDateTime(device.lastSeenAt)"
+                >
+                  {{ formatLastSeen(device.lastSeenAt) }}
                 </span>
               </td>
               <td class="col-actions">
                 <div class="action-buttons">
-                  <button class="btn-icon" @click="viewDevice(device)" title="Xem">
+                  <button class="btn-icon action-view" @click="viewDevice(device)" title="Xem chi tiết">
                     <i class="bi bi-eye"></i>
                   </button>
                   <button
                     v-if="isAdmin"
                     class="btn-icon"
-                    :class="device.isOnline ? 'online' : 'offline'"
+                    :class="['action-connection', device.isOnline ? 'online' : 'offline']"
                     @click="toggleDeviceConnection(device)"
                     :title="device.isOnline ? 'Ngắt kết nối' : 'Kết nối'"
                   >
                     <i :class="device.isOnline ? 'bi bi-wifi' : 'bi bi-wifi-off'"></i>
                   </button>
-                  <button v-if="isAdmin" class="btn-icon" @click="editDevice(device)" title="Sửa">
+                  <button v-if="isAdmin" class="btn-icon action-edit" @click="editDevice(device)" title="Sửa">
                     <i class="bi bi-pencil"></i>
                   </button>
-                  <button v-if="canControl(device) && device.isActive !== false" class="btn-icon" @click="controlDevice(device)" title="Điều khiển">
+                  <button v-if="canControl(device) && device.isActive !== false" class="btn-icon action-control" @click="controlDevice(device)" title="Điều khiển">
                     <i class="bi bi-sliders"></i>
                   </button>
-                  <button v-if="isAdmin" class="btn-icon danger" @click="confirmDelete(device)" title="Xóa">
+                  <button v-if="isAdmin" class="btn-icon danger action-delete" @click="confirmDelete(device)" title="Xóa">
                     <i class="bi bi-trash"></i>
                   </button>
                 </div>
@@ -673,17 +691,24 @@ export default {
 
     function formatDeviceType(type) {
       const types = {
-        'sensor_node': 'Sensor Node',
-        'sensor': 'Sensor',
-        'actuator': 'Actuator',
-        'hybrid': 'Hybrid',
+        'sensor_node': 'Nút cảm biến',
+        'sensor': 'Cảm biến',
+        'actuator': 'Thiết bị chấp hành',
+        'hybrid': 'Thiết bị lai',
         'gateway': 'Gateway',
         'camera': 'Camera',
-        'utility': 'Utility Meter',
-        'device': 'Device',
-        'default': 'Device'
+        'utility': 'Thiết bị đo',
+        'device': 'Thiết bị',
+        'default': 'Thiết bị'
       };
       return types[type] || types.default;
+    }
+
+    function formatDateTime(timestamp) {
+      if (!timestamp) return 'Chưa cập nhật';
+      const date = new Date(timestamp);
+      if (Number.isNaN(date.getTime())) return 'Chưa cập nhật';
+      return date.toLocaleString('vi-VN');
     }
 
     function canControl(device) {
@@ -703,23 +728,27 @@ export default {
 
     function isRecent(timestamp) {
       if (!timestamp) return false;
-      const diff = Date.now() - new Date(timestamp).getTime();
-      return diff < 5 * 60 * 1000; // 5 minutes
+      const time = new Date(timestamp).getTime();
+      if (!Number.isFinite(time)) return false;
+      const diff = Date.now() - time;
+      return diff >= 0 && diff < 5 * 60 * 1000;
     }
 
     function formatLastSeen(timestamp) {
-      if (!timestamp) return 'Never';
+      if (!timestamp) return 'Chưa ghi nhận';
       const date = new Date(timestamp);
+      if (Number.isNaN(date.getTime())) return 'Chưa ghi nhận';
       const now = new Date();
       const diffMs = now - date;
+      if (diffMs < 0) return 'Vừa ghi nhận';
       const diffMins = Math.floor(diffMs / 60000);
       const diffHours = Math.floor(diffMs / 3600000);
       const diffDays = Math.floor(diffMs / 86400000);
 
-      if (diffMins < 1) return 'Just now';
-      if (diffMins < 60) return `${diffMins} min ago`;
-      if (diffHours < 24) return `${diffHours} hours ago`;
-      if (diffDays < 7) return `${diffDays} days ago`;
+      if (diffMins < 1) return 'Vừa xong';
+      if (diffMins < 60) return `${diffMins} phút trước`;
+      if (diffHours < 24) return `${diffHours} giờ trước`;
+      if (diffDays < 7) return `${diffDays} ngày trước`;
       return date.toLocaleDateString('vi-VN');
     }
     
@@ -823,6 +852,7 @@ export default {
       toggleDeviceConnection,
       confirmToggleDeviceConnection,
       formatDeviceType,
+      formatDateTime,
       canControl,
       getBatteryClass,
       isRecent,
@@ -849,6 +879,36 @@ export default {
 .section-actions {
   display: flex;
   gap: 12px;
+}
+
+.devices-page .header-actions > .btn,
+.devices-page .filters-bar > .btn {
+  border: 1px solid #0095ad;
+  background: #0095ad;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 149, 173, 0.24);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.devices-page .header-actions > .btn:hover:not(:disabled),
+.devices-page .filters-bar > .btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #00839a;
+  background: #00839a;
+  color: #fff;
+  box-shadow: 0 5px 14px rgba(0, 131, 154, 0.28);
+}
+
+.devices-page .header-actions > .btn:disabled,
+.devices-page .filters-bar > .btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.btn-refresh {
+  min-width: 44px;
+  justify-content: center;
 }
 
 .filters-bar {
@@ -878,6 +938,9 @@ export default {
   border: 1px solid var(--border-color);
   border-radius: 8px;
   font-size: 14px;
+  background: #fff;
+  color: var(--text-primary);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .filter-select {
@@ -887,6 +950,18 @@ export default {
   background: white;
   font-size: 14px;
   min-width: 150px;
+  color: var(--text-primary);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.search-box input:focus,
+.filter-select:focus,
+.form-input:focus,
+.form-select:focus,
+.member-search:focus {
+  outline: none;
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 3px rgba(0, 91, 113, 0.1);
 }
 
 .group-manager-btn {
@@ -909,14 +984,16 @@ export default {
   max-height: 90vh;
   overflow: hidden;
   background: white;
-  border-radius: 8px;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
 }
 
 .group-manager-modal { max-width: 980px; max-height: calc(100vh - 40px); }
 .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
 .modal-header h3 { margin: 0; font-size: 18px; }
-.modal-close { border: 0; background: transparent; cursor: pointer; color: var(--text-secondary); }
+.modal-close { width: 34px; height: 34px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; color: var(--text-secondary); transition: background-color 0.2s ease, color 0.2s ease; }
+.modal-close:hover { background: var(--bg-secondary); color: var(--primary-color); }
 .modal-body { padding: 20px; }
 .group-manager-body { display: grid; grid-template-columns: minmax(220px, 0.9fr) 180px minmax(280px, 1.3fr); gap: 16px; height: min(620px, calc(100vh - 140px)); min-height: 420px; overflow-y: auto; }
 .group-form, .group-list-panel, .group-members-panel { border: 1px solid var(--border-color); border-radius: 8px; min-height: 0; }
@@ -933,7 +1010,8 @@ export default {
 .group-list-header, .member-panel-header { min-height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--border-color); }
 .group-count { min-width: 24px; text-align: center; padding: 3px 6px; border-radius: 12px; background: var(--bg-secondary); font-size: 12px; }
 .group-list-item { width: 100%; min-height: 44px; display: grid; grid-template-columns: 10px 1fr 24px 12px; align-items: center; gap: 7px; border: 0; border-bottom: 1px solid var(--border-color); background: white; text-align: left; cursor: pointer; padding: 8px 10px; }
-.group-list-item.active { background: var(--bg-secondary); }
+.group-list-item { transition: background-color 0.2s ease; }
+.group-list-item:hover, .group-list-item.active { background: #edf5f6; }
 .group-color { width: 10px; height: 10px; border-radius: 50%; }
 .group-name { font-size: 13px; font-weight: 600; white-space: normal; }
 .group-device-count { text-align: center; font-size: 12px; }
@@ -943,7 +1021,8 @@ export default {
 .icon-button { width: 32px; height: 32px; border: 1px solid var(--border-color); border-radius: 6px; background: white; cursor: pointer; }
 .member-search { margin: 12px; width: calc(100% - 24px); }
 .member-list { flex: 1; overflow-y: auto; border-top: 1px solid var(--border-color); }
-.member-item { min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border-color); cursor: pointer; }
+.member-item { min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border-color); cursor: pointer; transition: background-color 0.2s ease; }
+.member-item:hover { background: #f5f9fa; }
 .member-item input { width: 16px; height: 16px; }
 .member-device-info { min-width: 0; }
 .member-device-info strong, .member-device-info small { display: block; }
@@ -955,14 +1034,15 @@ export default {
 .devices-table-container {
   background: white;
   border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-sm);
   overflow-x: auto;
   min-width: 0;
 }
 
 .devices-table {
   width: 100%;
-  min-width: 900px;
+  min-width: 1180px;
   border-collapse: collapse;
   font-size: 14px;
 }
@@ -972,24 +1052,34 @@ export default {
 }
 
 .devices-table th {
-  padding: 16px;
+  padding: 14px 16px;
   text-align: left;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 1px;
+  letter-spacing: 0.06em;
   color: var(--text-secondary);
   text-transform: uppercase;
   border-bottom: 1px solid var(--border-color);
+  white-space: nowrap;
 }
 
 .devices-table td {
-  padding: 16px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--border-color);
   vertical-align: middle;
+  white-space: nowrap;
+}
+
+.device-row {
+  transition: background-color 0.16s ease;
 }
 
 .device-row:hover {
-  background: var(--bg-hover);
+  background: #f3f8f9;
+}
+
+.devices-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 /* Device ID */
@@ -1003,22 +1093,87 @@ export default {
   border-radius: 4px;
 }
 
-/* Device Name Cell */
+.col-device-id {
+  min-width: 130px;
+}
+
+.col-name {
+  min-width: 210px;
+}
+
+.device-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 180px;
+}
+
+.device-name-cell-text {
+  min-width: 0;
+}
+
 .device-name-cell .device-name {
   font-weight: 600;
   color: var(--text-primary);
-  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .device-name-cell .device-location {
-  font-size: 12px;
+  margin-top: 3px;
   color: var(--text-secondary);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.device-image-thumb,
+.device-image-placeholder {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 7px;
+}
+
+.device-image-thumb {
+  object-fit: cover;
+  border: 1px solid var(--border-color);
+}
+
+.device-image-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 17px;
+}
+
+.table-muted {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.col-power {
+  min-width: 130px;
 }
 
 /* Type Badge */
 .col-type {
   min-width: 120px;
   width: 120px;
+}
+
+.col-status {
+  min-width: 145px;
+}
+
+.col-last-seen {
+  min-width: 155px;
+}
+
+.col-actions {
+  min-width: 170px;
 }
 
 .type-badge {
@@ -1157,23 +1312,107 @@ export default {
   height: 32px;
   border-radius: 6px;
   border: none;
-  background: transparent;
-  color: var(--text-secondary);
+  border: 1px solid #e1eaed;
+  background: #f6f9fa;
+  color: #526579;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 
 .btn-icon:hover {
-  background: var(--bg-hover);
+  border-color: #b6d2d7;
+  background: #e5f1f3;
   color: var(--primary-color);
 }
 
+.btn-icon:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.btn-icon:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .btn-icon.danger:hover {
+  border-color: #fecaca;
   background: var(--danger-light);
   color: var(--danger-color);
+}
+
+.btn-icon.action-view {
+  border-color: #c9e2e6;
+  background: #edf6f7;
+  color: #00677d;
+}
+
+.btn-icon.action-view:hover {
+  border-color: #9dcbd2;
+  background: #dceef1;
+  color: #004a5c;
+}
+
+.btn-icon.action-edit {
+  border-color: #d8dced;
+  background: #f2f3f9;
+  color: #59658c;
+}
+
+.btn-icon.action-edit:hover {
+  border-color: #c3cbe3;
+  background: #e7eaf4;
+  color: #414d78;
+}
+
+.btn-icon.action-control {
+  border-color: #eadbbd;
+  background: #fbf6eb;
+  color: #8a641c;
+}
+
+.btn-icon.action-control:hover {
+  border-color: #e4c98f;
+  background: #f7edda;
+  color: #72500f;
+}
+
+.btn-icon.action-connection.online {
+  border-color: #c4e5d5;
+  background: #eef8f2;
+  color: #18734b;
+}
+
+.btn-icon.action-connection.online:hover {
+  border-color: #a5d6bd;
+  background: #ddf1e5;
+  color: #125c3b;
+}
+
+.btn-icon.action-connection.offline {
+  border-color: #d8e0e6;
+  background: #f2f5f7;
+  color: #5b6878;
+}
+
+.btn-icon.action-connection.offline:hover {
+  border-color: #b6d2d7;
+  background: #e5f1f3;
+  color: var(--primary-dark);
+}
+
+.btn-icon.action-delete {
+  border-color: #f2d1d1;
+  background: #fff5f5;
+  color: #b54747;
+}
+
+.btn-icon.action-delete:hover {
+  border-color: #f0b5b5;
+  background: #fee9e9;
+  color: #a52f2f;
 }
 
 .empty-state {
@@ -1192,7 +1431,8 @@ export default {
   margin-top: 24px;
   background: white;
   border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-sm);
 }
 
 .pagination {
@@ -1227,8 +1467,8 @@ export default {
 }
 
 .pagination-btn:hover:not(:disabled) {
-  background: var(--primary-light);
-  color: var(--primary-color);
+  background: #eaf3f5;
+  color: var(--primary-dark);
   border-color: var(--primary-color);
 }
 
@@ -1261,27 +1501,39 @@ export default {
   align-items: center;
   gap: 8px;
   padding: 15px 23px;
-  background: linear-gradient(135deg, #007C9A 0%, #00A3C4 100%);
+  background: var(--primary-color);
   color: white;
   border: none;
-  border-radius: 12px;
+  border-radius: 8px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 14px rgba(0, 124, 154, 0.3);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  box-shadow: 0 2px 6px rgba(0, 61, 77, 0.14);
   white-space: nowrap;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(0, 124, 154, 0.4);
-  background: linear-gradient(135deg, #006880 0%, #0090ad 100%);
+  box-shadow: 0 4px 10px rgba(0, 61, 77, 0.2);
+  background: var(--primary-dark);
 }
 
-.btn-primary:active {
+.btn-primary:active:not(:disabled) {
   transform: translateY(0);
-  box-shadow: 0 2px 8px rgba(0, 124, 154, 0.3);
+  box-shadow: 0 1px 3px rgba(0, 61, 77, 0.18);
+}
+
+.btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.devices-page button:focus-visible,
+.devices-page a:focus-visible {
+  outline: 3px solid rgba(0, 91, 113, 0.28);
+  outline-offset: 2px;
 }
 
 @media (max-width: 1200px) {
@@ -1292,7 +1544,45 @@ export default {
 
 }
 
+@media (max-width: 960px) {
+  .page-header {
+    flex-wrap: wrap;
+  }
+
+  .header-actions {
+    margin-left: 76px;
+  }
+
+  .group-manager-body {
+    grid-template-columns: minmax(0, 1fr) minmax(140px, 0.7fr);
+    height: auto;
+    max-height: calc(100vh - 180px);
+    min-height: 0;
+  }
+
+  .group-members-panel {
+    grid-column: 1 / -1;
+    min-height: 260px;
+  }
+}
+
 @media (max-width: 768px) {
+  .section-header {
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .section-actions,
+  .header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+
+  .page-title {
+    font-size: 26px;
+  }
+
   .filters-bar {
     flex-wrap: wrap;
   }
@@ -1320,6 +1610,29 @@ export default {
   .btn-icon {
     width: 28px;
     height: 28px;
+  }
+
+  .pagination {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+  }
+
+  .pagination-controls {
+    flex-wrap: wrap;
+  }
+
+  .group-manager-body {
+    grid-template-columns: 1fr;
+  }
+
+  .group-members-panel {
+    grid-column: auto;
+  }
+
+  .group-form-row {
+    grid-template-columns: minmax(0, 1fr) 90px;
   }
 }
 
@@ -1411,14 +1724,14 @@ export default {
 .header-icon {
   width: 56px;
   height: 56px;
-  background: linear-gradient(135deg, #007C9A 0%, #00A3C4 100%);
-  border-radius: 16px;
+  background: #eaf3f5;
+  border: 1px solid rgba(0, 91, 113, 0.12);
+  border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: white;
+  color: var(--primary-color);
   font-size: 28px;
-  box-shadow: 0 8px 24px rgba(0, 124, 154, 0.3);
 }
 
 .header-text {
