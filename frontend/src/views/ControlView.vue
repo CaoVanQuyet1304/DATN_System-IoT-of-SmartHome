@@ -84,6 +84,11 @@
             <option value="all">Tất cả loại</option>
             <option value="fan">Quạt / FAN</option>
             <option value="light">Đèn / LIGHT</option>
+            <option value="air_conditioner">Điều hòa</option>
+            <option value="thermostat">Bộ điều nhiệt</option>
+            <option value="water_heater">Bình nước nóng</option>
+            <option value="dehumidifier">Máy hút ẩm</option>
+            <option value="socket">Ổ cắm thông minh</option>
             <option value="blind">Rèm / BLIND</option>
             <option value="pump">Máy bơm / PUMP</option>
             <option value="gate">Cổng / GATE</option>
@@ -137,8 +142,8 @@
               <button v-if="isAdmin" class="btn-icon" @click="openAddControl(device)" title="Thêm điều khiển">
                 <i class="bi bi-plus-circle"></i>
               </button>
-              <button v-if="isAdmin" class="btn-icon" @click="openControlConfig(device)" title="Quản lý điều khiển">
-                <i class="bi bi-gear"></i>
+              <button v-if="isAdmin" class="btn-icon" @click="openControlConfig(device)" title="Chỉnh sửa điều khiển">
+                <i class="bi bi-pencil-square"></i>
               </button>
             </div>
           </div>
@@ -172,6 +177,7 @@
               <FanControls
                 v-if="control.type === 'fan'"
                 :device="device"
+                :control="control"
                 :control-index="index"
                 @toggle="toggleActuator"
                 @speed="updatePWM"
@@ -183,11 +189,23 @@
               <LightControls
                 v-else-if="control.type === 'light'"
                 :device="device"
+                :control="control"
                 :control-index="index"
                 @toggle="toggleActuator"
                 @brightness="updatePWM"
                 @color="setColor"
                 @mode="setLightMode"
+              />
+
+              <ClimateControls
+                v-else-if="['air_conditioner', 'thermostat', 'water_heater', 'dehumidifier'].includes(control.type)"
+                :device="device"
+                :control="control"
+                @toggle="toggleActuator"
+                @temperature="setClimateTemperature"
+                @humidity="setClimateHumidity"
+                @mode="setClimateMode"
+                @fan-speed="setClimateFanSpeed"
               />
 
               <!-- BLIND/CURTAIN Controls -->
@@ -342,20 +360,24 @@
     <div v-if="showControlConfigModal" class="modal-overlay" @click.self="closeControlConfig">
       <div class="modal-container">
         <div class="modal-header">
-          <h2>{{ isAddingControl ? 'Thêm điều khiển mới' : 'Quản lý điều khiển' }} cho {{ configDevice?.name }}</h2>
+          <h2>{{ isAddingControl ? 'Thêm điều khiển mới' : isEditingControl ? 'Chỉnh sửa điều khiển' : 'Quản lý điều khiển' }} cho {{ configDevice?.name }}</h2>
           <button class="close-btn" @click="closeControlConfig">
             <i class="bi bi-x-lg"></i>
           </button>
         </div>
         <div class="modal-body">
-          <!-- Add new control form -->
-          <div v-if="isAddingControl" class="control-form">
+          <div v-if="isAddingControl || isEditingControl" class="control-form">
             <div class="form-section">
               <label>Loại điều khiển</label>
-              <select v-model="controlConfig.type">
+              <select v-model="controlConfig.type" @change="resetControlFeatures">
                 <option value="generic">Tổng quát (Toggle + PWM)</option>
-                <option value="fan">Quạt (Toggle + Tốc độ + Xoay)</option>
-                <option value="light">Đèn (Toggle + Độ sáng + Màu)</option>
+                <option value="fan">Quạt (Bật/tắt và các chức năng tùy chọn)</option>
+                <option value="light">Đèn (Bật/tắt và các chức năng tùy chọn)</option>
+                <option value="air_conditioner">Điều hòa</option>
+                <option value="thermostat">Bộ điều nhiệt</option>
+                <option value="water_heater">Bình nước nóng</option>
+                <option value="dehumidifier">Máy hút ẩm</option>
+                <option value="socket">Ổ cắm thông minh</option>
                 <option value="blind">Rèm/Màn (Mở/Đóng/Vị trí)</option>
                 <option value="pump">Máy bơm (Toggle + Tốc độ)</option>
                 <option value="gate">Cổng (Mở/Đóng)</option>
@@ -365,7 +387,7 @@
               </select>
             </div>
 
-            <div class="form-section" v-if="controlConfig.type === 'generic' || controlConfig.type === 'fan' || controlConfig.type === 'light' || controlConfig.type === 'pump'">
+            <div class="form-section" v-if="['generic', 'fan', 'light', 'pump', 'air_conditioner', 'thermostat', 'water_heater', 'dehumidifier', 'socket'].includes(controlConfig.type)">
               <label>Số kênh đầu ra (Actuators)</label>
               <input type="number" v-model.number="controlConfig.actuatorCount" min="1" max="8">
             </div>
@@ -373,6 +395,61 @@
             <div class="form-section" v-if="controlConfig.type === 'generic' || controlConfig.type === 'fan' || controlConfig.type === 'light' || controlConfig.type === 'pump'">
               <label>Số kênh PWM</label>
               <input type="number" v-model.number="controlConfig.pwmCount" min="0" max="4">
+            </div>
+
+            <div v-if="controlConfig.type === 'fan'" class="form-section feature-section">
+              <label>Thành phần hiển thị trên panel quạt</label>
+              <label class="feature-option">
+                <input
+                  type="checkbox"
+                  v-model="controlConfig.features.speed"
+                  :disabled="!hasPwmChannels(configDevice) && !controlConfig.features.speed"
+                >
+                <span>Điều chỉnh tốc độ</span>
+              </label>
+              <small v-if="!hasPwmChannels(configDevice)">Tốc độ chỉ dùng được khi thiết bị có ít nhất một kênh PWM.</small>
+              <label class="feature-option">
+                <input type="checkbox" v-model="controlConfig.features.oscillate">
+                <span>Điều khiển xoay</span>
+              </label>
+              <label class="feature-option">
+                <input type="checkbox" v-model="controlConfig.features.timer">
+                <span>Hẹn giờ</span>
+              </label>
+            </div>
+
+            <div v-if="controlConfig.type === 'light'" class="form-section feature-section">
+              <label>Thành phần hiển thị trên panel đèn</label>
+              <label class="feature-option">
+                <input
+                  type="checkbox"
+                  v-model="controlConfig.features.brightness"
+                  :disabled="!hasPwmChannels(configDevice) && !controlConfig.features.brightness"
+                >
+                <span>Điều chỉnh độ sáng</span>
+              </label>
+              <small v-if="!hasPwmChannels(configDevice)">Độ sáng chỉ dùng được khi thiết bị có ít nhất một kênh PWM.</small>
+              <label class="feature-option">
+                <input type="checkbox" v-model="controlConfig.features.color">
+                <span>Chọn màu</span>
+              </label>
+              <label class="feature-option">
+                <input type="checkbox" v-model="controlConfig.features.modes">
+                <span>Chọn chế độ</span>
+              </label>
+            </div>
+
+            <div v-if="['air_conditioner', 'thermostat', 'water_heater', 'dehumidifier'].includes(controlConfig.type)" class="form-section feature-section">
+              <label>Thành phần hiển thị trên panel</label>
+              <label class="feature-option">
+                <input type="checkbox" v-model="controlConfig.features.modes">
+                <span>Chọn chế độ hoạt động</span>
+              </label>
+              <label v-if="controlConfig.type === 'air_conditioner'" class="feature-option">
+                <input type="checkbox" v-model="controlConfig.features.fanSpeed">
+                <span>Chọn tốc độ quạt</span>
+              </label>
+              <small>Thiết bị và firmware phải hỗ trợ các lệnh tương ứng.</small>
             </div>
 
             <div class="form-section">
@@ -394,11 +471,19 @@
                   <span class="control-type">{{ getControlTypeLabel(control.type) }}</span>
                   <span class="control-details">
                     {{ control.actuatorCount || 0 }} kênh, {{ control.pwmCount || 0 }} PWM
+                    <span v-if="getConfiguredFeatureLabels(control).length">
+                      · {{ getConfiguredFeatureLabels(control).join(', ') }}
+                    </span>
                   </span>
                 </div>
-                <button class="btn-icon danger" @click="removeControl(index)" title="Xóa điều khiển">
-                  <i class="bi bi-trash"></i>
-                </button>
+                <div class="control-item-actions">
+                  <button class="btn-icon" @click="editControl(index)" title="Chỉnh sửa điều khiển">
+                    <i class="bi bi-pencil-square"></i>
+                  </button>
+                  <button class="btn-icon danger" @click="removeControl(index)" title="Xóa điều khiển">
+                    <i class="bi bi-trash"></i>
+                  </button>
+                </div>
               </div>
             </div>
             <button class="btn btn-primary" @click="switchToAddMode">
@@ -407,9 +492,11 @@
           </div>
         </div>
         <div class="modal-footer">
-          <button v-if="!isAddingControl" class="btn btn-secondary" @click="closeControlConfig">Đóng</button>
-          <button v-if="isAddingControl" class="btn btn-secondary" @click="switchToManageMode">Hủy</button>
-          <button v-if="isAddingControl" class="btn btn-primary" @click="addControl">Thêm điều khiển</button>
+          <button v-if="!isAddingControl && !isEditingControl" class="btn btn-secondary" @click="closeControlConfig">Đóng</button>
+          <button v-if="isAddingControl || isEditingControl" class="btn btn-secondary" @click="switchToManageMode">Hủy</button>
+          <button v-if="isAddingControl || isEditingControl" class="btn btn-primary" @click="saveControlConfig">
+            {{ isEditingControl ? 'Lưu thay đổi' : 'Thêm điều khiển' }}
+          </button>
         </div>
       </div>
     </div>
@@ -485,6 +572,11 @@
                   <option value="generic">Tổng quát (Toggle + PWM)</option>
                   <option value="fan">Quạt (Toggle + Tốc độ + Xoay)</option>
                   <option value="light">Đèn (Toggle + Độ sáng + Màu)</option>
+                  <option value="air_conditioner">Điều hòa</option>
+                  <option value="thermostat">Bộ điều nhiệt</option>
+                  <option value="water_heater">Bình nước nóng</option>
+                  <option value="dehumidifier">Máy hút ẩm</option>
+                  <option value="socket">Ổ cắm thông minh</option>
                   <option value="blind">Rèm/Màn (Mở/Đóng/Vị trí)</option>
                   <option value="pump">Máy bơm (Toggle + Tốc độ)</option>
                   <option value="gate">Cổng (Mở/Đóng)</option>
@@ -493,7 +585,7 @@
                   <option value="ir">Hồng ngoại (Gửi lệnh IR)</option>
                 </select>
               </div>
-              <div class="form-section" v-if="['generic','fan','light','pump'].includes(pickerControlConfig.type)">
+              <div class="form-section" v-if="['generic','fan','light','pump','air_conditioner','thermostat','water_heater','dehumidifier','socket'].includes(pickerControlConfig.type)">
                 <label>Số kênh đầu ra (Actuators)</label>
                 <input type="number" v-model.number="pickerControlConfig.actuatorCount" min="1" max="8">
               </div>
@@ -526,6 +618,7 @@ import { useRoute, useRouter } from 'vue-router';
 import Layout from '../components/Layout/Layout.vue';
 import FanControls from '../components/Control/FanControls.vue';
 import LightControls from '../components/Control/LightControls.vue';
+import ClimateControls from '../components/Control/ClimateControls.vue';
 import BlindControls from '../components/Control/BlindControls.vue';
 import PumpControls from '../components/Control/PumpControls.vue';
 import GateControls from '../components/Control/GateControls.vue';
@@ -545,6 +638,7 @@ export default {
     Layout,
     FanControls,
     LightControls,
+    ClimateControls,
     BlindControls,
     PumpControls,
     GateControls,
@@ -571,9 +665,12 @@ export default {
     const controlConfig = ref({
       type: 'generic',
       actuatorCount: 2,
-      pwmCount: 0
+      pwmCount: 0,
+      features: {}
     });
-    const isAddingControl = ref(false); // true = adding new, false = editing existing
+    const isAddingControl = ref(false);
+    const isEditingControl = ref(false);
+    const editingControlIndex = ref(null);
 
     // Global Add Control (Device Picker) Modal
     const showDevicePickerModal = ref(false);
@@ -727,6 +824,11 @@ export default {
       const typeMap = {
         'fan': ['fan', 'quạt'],
         'light': ['light', 'đèn', 'den'],
+        'air_conditioner': ['air conditioner', 'hvac', 'điều hòa', 'điều hoà', 'máy lạnh'],
+        'thermostat': ['thermostat', 'bộ điều nhiệt'],
+        'water_heater': ['water heater', 'bình nóng lạnh', 'bình nước nóng'],
+        'dehumidifier': ['dehumidifier', 'máy hút ẩm', 'hút ẩm'],
+        'socket': ['socket', 'smart plug', 'ổ cắm', 'ổ điện'],
         'blind': ['blind', 'rèm', 'màn', 'curtain'],
         'pump': ['pump', 'bơm', 'bom'],
         'gate': ['gate', 'cổng', 'cong', 'door'],
@@ -753,9 +855,126 @@ export default {
       return [];
     }
 
+    function detectControlType(device) {
+      const code = device?.deviceCode?.toLowerCase() || '';
+      const name = device?.name?.toLowerCase() || '';
+      const typeMap = {
+        air_conditioner: ['air conditioner', 'hvac', 'điều hòa', 'điều hoà', 'máy lạnh'],
+        water_heater: ['water heater', 'bình nóng lạnh', 'bình nước nóng'],
+        dehumidifier: ['dehumidifier', 'máy hút ẩm', 'hút ẩm'],
+        thermostat: ['thermostat', 'bộ điều nhiệt'],
+        socket: ['smart plug', 'socket', 'ổ cắm', 'ổ điện'],
+        fan: ['fan', 'quạt'],
+        light: ['light', 'đèn', 'den'],
+        blind: ['blind', 'rèm', 'màn', 'curtain'],
+        pump: ['pump', 'bơm', 'bom'],
+        gate: ['gate', 'cổng', 'cong', 'door'],
+        lock: ['lock', 'khóa', 'khoa'],
+        sound: ['sound', 'còi', 'speaker', 'alarm'],
+        ir: ['ir', 'hồng ngoại', 'infrared']
+      };
+
+      for (const [type, keywords] of Object.entries(typeMap)) {
+        if (keywords.some(keyword => code.includes(keyword) || name.includes(keyword))) {
+          return type;
+        }
+      }
+
+      return 'generic';
+    }
+
+    function hasPwmChannels(device) {
+      const channels = device?.pwmChannels ?? device?.components?.pwmChannels;
+      return Array.isArray(channels)
+        ? channels.length > 0
+        : Boolean(channels && typeof channels === 'object' && Object.keys(channels).length > 0);
+    }
+
+    function getControlFeatures(type, device, features = {}) {
+      if (type === 'fan') {
+        return {
+          speed: features.speed ?? hasPwmChannels(device),
+          oscillate: features.oscillate ?? true,
+          timer: features.timer ?? true
+        };
+      }
+
+      if (type === 'light') {
+        return {
+          brightness: features.brightness ?? hasPwmChannels(device),
+          color: features.color ?? true,
+          modes: features.modes ?? true
+        };
+      }
+
+      if (['air_conditioner', 'thermostat', 'water_heater', 'dehumidifier'].includes(type)) {
+        return {
+          modes: features.modes ?? true,
+          fanSpeed: type === 'air_conditioner' ? features.fanSpeed ?? true : false
+        };
+      }
+
+      return {};
+    }
+
+    function createControlConfig(type, device, control = {}) {
+      return {
+        type,
+        actuatorCount: control.actuatorCount ?? control.actuators?.length ?? 2,
+        pwmCount: control.pwmCount ?? control.pwmChannels?.length ?? 0,
+        features: getControlFeatures(type, device, control.features || {})
+      };
+    }
+
+    function resetControlFeatures() {
+      controlConfig.value.features = getControlFeatures(
+        controlConfig.value.type,
+        configDevice.value
+      );
+    }
+
+    function getConfiguredFeatureLabels(control) {
+      const featureLabels = {
+        fan: [
+          ['speed', 'Tốc độ'],
+          ['oscillate', 'Xoay'],
+          ['timer', 'Hẹn giờ']
+        ],
+        light: [
+          ['brightness', 'Độ sáng'],
+          ['color', 'Màu'],
+          ['modes', 'Chế độ']
+        ],
+        air_conditioner: [
+          ['modes', 'Chế độ'],
+          ['fanSpeed', 'Tốc độ quạt']
+        ],
+        thermostat: [['modes', 'Chế độ']],
+        water_heater: [['modes', 'Chế độ']],
+        dehumidifier: [['modes', 'Chế độ']]
+      };
+      return (featureLabels[control?.type] || [])
+        .filter(([feature]) =>
+          control.features?.[feature] !== false &&
+          (!['speed', 'brightness'].includes(feature) || hasPwmChannels(configDevice.value))
+        )
+        .map(([, label]) => label);
+    }
+
+    function resizeControlChannels(channels, count, createChannel) {
+      const currentChannels = Array.isArray(channels) ? channels : [];
+      const channelCount = Math.max(0, Math.floor(Number(count) || 0));
+      return Array.from(
+        { length: channelCount },
+        (_, index) => currentChannels[index] ?? createChannel(index)
+      );
+    }
+
     function getDeviceTypeClass(device) {
       if (isDeviceType(device, 'fan')) return 'fan';
       if (isDeviceType(device, 'light')) return 'light';
+      if (['air_conditioner', 'thermostat', 'water_heater', 'dehumidifier'].some(type => isDeviceType(device, type))) return 'climate';
+      if (isDeviceType(device, 'socket')) return 'socket';
       if (isDeviceType(device, 'blind')) return 'blind';
       if (isDeviceType(device, 'pump')) return 'pump';
       if (isDeviceType(device, 'gate')) return 'gate';
@@ -768,6 +987,11 @@ export default {
     function getDeviceTypeLabel(device) {
       if (isDeviceType(device, 'fan')) return 'Quạt';
       if (isDeviceType(device, 'light')) return 'Đèn';
+      if (isDeviceType(device, 'air_conditioner')) return 'Điều hòa';
+      if (isDeviceType(device, 'thermostat')) return 'Bộ điều nhiệt';
+      if (isDeviceType(device, 'water_heater')) return 'Bình nước nóng';
+      if (isDeviceType(device, 'dehumidifier')) return 'Máy hút ẩm';
+      if (isDeviceType(device, 'socket')) return 'Ổ cắm thông minh';
       if (isDeviceType(device, 'blind')) return 'Rèm';
       if (isDeviceType(device, 'pump')) return 'Máy bơm';
       if (isDeviceType(device, 'gate')) return 'Cổng';
@@ -780,6 +1004,11 @@ export default {
     function deviceIcon(device) {
       if (isDeviceType(device, 'fan')) return 'bi bi-fan';
       if (isDeviceType(device, 'light')) return 'bi bi-lightbulb';
+      if (isDeviceType(device, 'air_conditioner')) return 'bi bi-snow';
+      if (isDeviceType(device, 'thermostat')) return 'bi bi-thermometer-half';
+      if (isDeviceType(device, 'water_heater')) return 'bi bi-droplet-half';
+      if (isDeviceType(device, 'dehumidifier')) return 'bi bi-moisture';
+      if (isDeviceType(device, 'socket')) return 'bi bi-plug';
       if (isDeviceType(device, 'blind')) return 'bi bi-window';
       if (isDeviceType(device, 'pump')) return 'bi bi-droplet';
       if (isDeviceType(device, 'gate')) return 'bi bi-door-closed';
@@ -1004,6 +1233,58 @@ export default {
       }
     }
 
+    async function sendClimateCommand(device, action, payload, description) {
+      try {
+        const response = await post(`/devices/${device.id}/control`, { action, payload });
+        if (response.success) {
+          success(`${description} - Thiết bị: ${device.name || device.deviceCode}`);
+        } else {
+          error(response.message || `Không thể ${description.toLowerCase()}`);
+        }
+      } catch (err) {
+        error(`Không thể ${description.toLowerCase()}: ${err.message}`);
+      }
+    }
+
+    function setClimateTemperature(device, type, temperature) {
+      if (type === 'air_conditioner') {
+        return sendClimateCommand(
+          device,
+          'set_temperature',
+          { target_temp: Number(temperature) },
+          `Đã đặt nhiệt độ ${temperature}°C`
+        );
+      }
+      return sendClimateCommand(
+        device,
+        'setTemperature',
+        { temp: Number(temperature) },
+        `Đã đặt nhiệt độ ${temperature}°C`
+      );
+    }
+
+    function setClimateHumidity(device, type, humidity) {
+      return sendClimateCommand(
+        device,
+        'setHumidity',
+        { humidity: Number(humidity) },
+        `Đã đặt độ ẩm mục tiêu ${humidity}%`
+      );
+    }
+
+    function setClimateMode(device, mode) {
+      return sendClimateCommand(device, 'setMode', { mode }, `Đã chuyển chế độ sang ${mode}`);
+    }
+
+    function setClimateFanSpeed(device, speed) {
+      return sendClimateCommand(
+        device,
+        'set_fan_speed',
+        { fan_speed: Number(speed) },
+        `Đã đặt tốc độ quạt mức ${speed}`
+      );
+    }
+
     async function openGate(device) {
       await sendSpecificCommand(device, 'open', 'Mở cổng');
     }
@@ -1070,6 +1351,11 @@ export default {
         'generic': 'Tổng quát',
         'fan': 'Quạt',
         'light': 'Đèn',
+        'air_conditioner': 'Điều hòa',
+        'thermostat': 'Bộ điều nhiệt',
+        'water_heater': 'Bình nước nóng',
+        'dehumidifier': 'Máy hút ẩm',
+        'socket': 'Ổ cắm thông minh',
         'blind': 'Rèm/Màn',
         'pump': 'Máy bơm',
         'gate': 'Cổng',
@@ -1083,18 +1369,18 @@ export default {
     // Control Configuration Functions
     function openAddControl(device) {
       configDevice.value = device;
-      controlConfig.value = {
-        type: 'generic',
-        actuatorCount: 2,
-        pwmCount: 0
-      };
+      controlConfig.value = createControlConfig('generic', device);
       isAddingControl.value = true;
+      isEditingControl.value = false;
+      editingControlIndex.value = null;
       showControlConfigModal.value = true;
     }
 
     function openControlConfig(device) {
       configDevice.value = device;
       isAddingControl.value = false;
+      isEditingControl.value = false;
+      editingControlIndex.value = null;
       showControlConfigModal.value = true;
     }
 
@@ -1102,19 +1388,39 @@ export default {
       showControlConfigModal.value = false;
       configDevice.value = null;
       isAddingControl.value = false;
+      isEditingControl.value = false;
+      editingControlIndex.value = null;
     }
 
     function switchToAddMode() {
-      controlConfig.value = {
-        type: 'generic',
-        actuatorCount: 2,
-        pwmCount: 0
-      };
+      controlConfig.value = createControlConfig('generic', configDevice.value);
       isAddingControl.value = true;
+      isEditingControl.value = false;
+      editingControlIndex.value = null;
     }
 
     function switchToManageMode() {
       isAddingControl.value = false;
+      isEditingControl.value = false;
+      editingControlIndex.value = null;
+    }
+
+    function editControl(index) {
+      const control = getDeviceControls(configDevice.value)[index];
+      if (!control) return;
+
+      editingControlIndex.value = index;
+      controlConfig.value = createControlConfig(control.type, configDevice.value, control);
+      isAddingControl.value = false;
+      isEditingControl.value = true;
+    }
+
+    async function refreshConfigDevice() {
+      const deviceId = configDevice.value?.id;
+      await devicesStore.fetchDevices();
+      configDevice.value = devicesStore.allDevices.value.find(
+        device => String(device.id) === String(deviceId)
+      ) || configDevice.value;
     }
 
     // Global Add Control (Device Picker) Functions
@@ -1151,27 +1457,7 @@ export default {
 
     function selectDeviceForPicker(device) {
       pickerSelectedDevice.value = device;
-      // Auto-detect control type based on device
-      const code = device.deviceCode?.toLowerCase() || '';
-      const name = device.name?.toLowerCase() || '';
-      const typeMap = {
-        'fan': ['fan', 'quạt'],
-        'light': ['light', 'đèn', 'den'],
-        'blind': ['blind', 'rèm', 'màn', 'curtain'],
-        'pump': ['pump', 'bơm', 'bom'],
-        'gate': ['gate', 'cổng', 'cong', 'door'],
-        'lock': ['lock', 'khóa', 'khoa'],
-        'sound': ['sound', 'còi', 'speaker', 'alarm'],
-        'ir': ['ir', 'hồng ngoại', 'infrared']
-      };
-      let detectedType = 'generic';
-      for (const [type, keywords] of Object.entries(typeMap)) {
-        if (keywords.some(kw => code.includes(kw) || name.includes(kw))) {
-          detectedType = type;
-          break;
-        }
-      }
-      pickerControlConfig.value.type = detectedType;
+      pickerControlConfig.value.type = detectControlType(device);
     }
 
     function closeDevicePicker() {
@@ -1210,28 +1496,34 @@ export default {
       }
     }
 
-    async function addControl() {
+    async function saveControlConfig() {
       if (!configDevice.value) return;
 
       try {
         const currentControls = getDeviceControls(configDevice.value);
-        const newControl = {
-          type: controlConfig.value.type,
-          actuatorCount: controlConfig.value.actuatorCount,
-          pwmCount: controlConfig.value.pwmCount,
-          actuators: Array.from({ length: controlConfig.value.actuatorCount }, (_, i) => ({
-            channel: i + 1,
-            label: `CH${i + 1}`,
-            state: 'OFF'
-          })),
-          pwmChannels: Array.from({ length: controlConfig.value.pwmCount }, (_, i) => ({
-            channel: i + 1,
-            label: `PWM ${i + 1}`,
-            value: 0
-          }))
+        const updatedControls = [...currentControls];
+        const updatedControl = {
+          ...(isEditingControl.value ? currentControls[editingControlIndex.value] : {}),
+          ...controlConfig.value,
+          features: { ...controlConfig.value.features },
+          actuators: resizeControlChannels(
+            isEditingControl.value ? currentControls[editingControlIndex.value]?.actuators : [],
+            controlConfig.value.actuatorCount,
+            index => ({ channel: index + 1, label: `CH${index + 1}`, state: 'OFF' })
+          ),
+          pwmChannels: resizeControlChannels(
+            isEditingControl.value ? currentControls[editingControlIndex.value]?.pwmChannels : [],
+            controlConfig.value.pwmCount,
+            index => ({ channel: index + 1, label: `PWM ${index + 1}`, value: 0 })
+          )
         };
 
-        const updatedControls = [...currentControls, newControl];
+        if (isEditingControl.value) {
+          updatedControls[editingControlIndex.value] = updatedControl;
+        } else {
+          updatedControls.push(updatedControl);
+        }
+
         // Giữ nguyên toàn bộ components hiện tại, chỉ cập nhật controls
         const currentComponents = configDevice.value.components || {};
         const response = await put(`/devices/${configDevice.value.id}`, {
@@ -1242,14 +1534,14 @@ export default {
         });
 
         if (response.success) {
-          success('Đã thêm điều khiển thành công');
-          await devicesStore.fetchDevices();
+          success(isEditingControl.value ? 'Đã cập nhật điều khiển thành công' : 'Đã thêm điều khiển thành công');
+          await refreshConfigDevice();
           switchToManageMode();
         } else {
-          error(response.message || 'Không thể thêm điều khiển');
+          error(response.message || (isEditingControl.value ? 'Không thể cập nhật điều khiển' : 'Không thể thêm điều khiển'));
         }
       } catch (err) {
-        error(`Lỗi thêm điều khiển: ${err.message}`);
+        error(`Lỗi lưu điều khiển: ${err.message}`);
       }
     }
 
@@ -1271,7 +1563,7 @@ export default {
 
         if (response.success) {
           success('Đã xóa điều khiển thành công');
-          await devicesStore.fetchDevices();
+          await refreshConfigDevice();
         } else {
           error(response.message || 'Không thể xóa điều khiển');
         }
@@ -1283,27 +1575,8 @@ export default {
     function autoDetectControlType() {
       if (!configDevice.value) return;
 
-      const name = configDevice.value.name?.toLowerCase() || '';
-      const code = configDevice.value.deviceCode?.toLowerCase() || '';
-
-      if (name.includes('quạt') || name.includes('fan') || code.includes('fan')) {
-        controlConfig.value.type = 'fan';
-      } else if (name.includes('đèn') || name.includes('light') || code.includes('light')) {
-        controlConfig.value.type = 'light';
-      } else if (name.includes('rèm') || name.includes('màn') || name.includes('blind') || name.includes('curtain')) {
-        controlConfig.value.type = 'blind';
-      } else if (name.includes('bơm') || name.includes('pump')) {
-        controlConfig.value.type = 'pump';
-      } else if (name.includes('cổng') || name.includes('gate') || name.includes('door')) {
-        controlConfig.value.type = 'gate';
-      } else if (name.includes('khóa') || name.includes('lock')) {
-        controlConfig.value.type = 'lock';
-      } else if (name.includes('còi') || name.includes('speaker') || name.includes('alarm') || name.includes('sound')) {
-        controlConfig.value.type = 'sound';
-      } else if (name.includes('hồng ngoại') || name.includes('ir') || name.includes('infrared')) {
-        controlConfig.value.type = 'ir';
-      }
-
+      controlConfig.value.type = detectControlType(configDevice.value);
+      resetControlFeatures();
       success(`Đã phát hiện loại điều khiển: ${controlConfig.value.type}`);
     }
 
@@ -1384,6 +1657,7 @@ export default {
       configDevice,
       controlConfig,
       isAddingControl,
+      isEditingControl,
 
       // Computed
       allDevices,
@@ -1405,6 +1679,8 @@ export default {
       goToPage,
       getDeviceControls,
       getControlTypeLabel,
+      getConfiguredFeatureLabels,
+      hasPwmChannels,
 
       // Control Config
       openAddControl,
@@ -1412,7 +1688,9 @@ export default {
       closeControlConfig,
       switchToAddMode,
       switchToManageMode,
-      addControl,
+      editControl,
+      resetControlFeatures,
+      saveControlConfig,
       removeControl,
       autoDetectControlType,
 
@@ -1442,6 +1720,10 @@ export default {
       stopBlind,
       setBlindPosition,
       setPumpMode,
+      setClimateTemperature,
+      setClimateHumidity,
+      setClimateMode,
+      setClimateFanSpeed,
       openGate,
       closeGate,
       stopGate,
@@ -2277,6 +2559,36 @@ export default {
   box-shadow: 0 0 0 3px rgba(0, 124, 154, 0.1);
 }
 
+.feature-section {
+  padding: 14px;
+  background: var(--bg-secondary);
+  border-radius: 10px;
+}
+
+.feature-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500 !important;
+}
+
+.feature-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary-color);
+}
+
+.feature-option input:disabled {
+  cursor: not-allowed;
+}
+
+.feature-section small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .modal-footer {
   display: flex;
   justify-content: flex-end;
@@ -2322,6 +2634,11 @@ export default {
   background: var(--bg-secondary);
   border-radius: 10px;
   border: 1px solid var(--border-color);
+}
+
+.control-item-actions {
+  display: flex;
+  gap: 6px;
 }
 
 .control-info {

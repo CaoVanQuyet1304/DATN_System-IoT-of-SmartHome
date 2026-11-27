@@ -12,7 +12,7 @@
           <span>{{ isOn ? 'Đang bật' : 'Đã tắt' }}</span>
         </button>
 
-        <div v-if="isOn" class="speed-control">
+        <div v-if="isOn && hasSpeed" class="speed-control">
           <label>Tốc độ</label>
           <div class="speed-buttons">
             <button
@@ -74,18 +74,25 @@ export default {
     device: {
       type: Object,
       required: true
+    },
+    control: {
+      type: Object,
+      default: () => ({})
     }
   },
   emits: ['toggle', 'speed', 'oscillate', 'timer'],
   setup(props, { emit }) {
-    const hasOscillate = ref(true);
-    const hasTimer = ref(true);
     const oscillateEnabled = ref(false);
     const currentSpeed = ref(1);
 
     const isOn = computed(() => {
       return props.device.actuators?.some(a => a.state === 'ON');
     });
+    const hasSpeed = computed(() =>
+      props.control.features?.speed !== false && (props.device.pwmChannels?.length || 0) > 0
+    );
+    const hasOscillate = computed(() => props.control.features?.oscillate !== false);
+    const hasTimer = computed(() => props.control.features?.timer !== false);
 
     function speedIcon(speed) {
       if (speed === 1) return 'bi bi-fan';
@@ -125,6 +132,7 @@ export default {
 
     return {
       isOn,
+      hasSpeed,
       hasOscillate,
       hasTimer,
       oscillateEnabled,

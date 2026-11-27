@@ -73,13 +73,14 @@ export default {
     device: {
       type: Object,
       required: true
+    },
+    control: {
+      type: Object,
+      default: () => ({})
     }
   },
   emits: ['toggle', 'brightness', 'color', 'mode'],
   setup(props, { emit }) {
-    const hasBrightness = ref(true);
-    const hasColor = ref(true);
-    const hasModes = ref(true);
     const brightness = ref(80);
     const selectedColor = ref('white');
     const selectedMode = ref('normal');
@@ -103,6 +104,11 @@ export default {
     const isOn = computed(() => {
       return props.device.actuators?.some(a => a.state === 'ON');
     });
+    const hasBrightness = computed(() =>
+      props.control.features?.brightness !== false && (props.device.pwmChannels?.length || 0) > 0
+    );
+    const hasColor = computed(() => props.control.features?.color !== false);
+    const hasModes = computed(() => props.control.features?.modes !== false);
 
     function togglePower() {
       const actuator = props.device.actuators?.[0];
