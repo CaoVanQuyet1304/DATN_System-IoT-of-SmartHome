@@ -1,8 +1,26 @@
+# Dependencies
 node_modules/
-package-lock.json
+frontend/node_modules/
+
+# Build output
 frontend/dist/
-frontend/node_modules
-.env
 wokwi/*/build/
+
+# Biến môi trường (TUYỆT ĐỐI không commit)
+.env
+.env.*
+!.env.example
+
+# Log & coverage
+*.log
+npm-debug.log*
+coverage/
+
+# Hệ điều hành / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Tài liệu nội bộ (không đưa vào gói nộp)
 User_guide/
-backend/__tests__

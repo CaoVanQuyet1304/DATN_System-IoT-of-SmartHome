@@ -14,14 +14,21 @@ module.exports = {
     port: Number(process.env.DB_PORT || 3306),
     name: process.env.DB_NAME || "system_monitoring",
     user: process.env.DB_USER || "root",
-    password: process.env.DB_PASSWORD || "123456"
+    password: process.env.DB_PASSWORD || "123456",
+    poolMax: Number(process.env.DB_POOL_MAX || 20),
+    poolMin: Number(process.env.DB_POOL_MIN || 2),
+    poolAcquireMs: Number(process.env.DB_POOL_ACQUIRE_MS || 20000),
+    poolIdleMs: Number(process.env.DB_POOL_IDLE_MS || 10000)
   },
   mqtt: {
     brokerUrl: process.env.MQTT_BROKER_URL || "mqtt://localhost:1883",
     username: process.env.MQTT_USERNAME || "",
     password: process.env.MQTT_PASSWORD || "",
     clientId: process.env.MQTT_CLIENT_ID || "server-iot-monitor",
-    topicRoot: process.env.MQTT_TOPIC_ROOT || "iot-monitor"
+    topicRoot: process.env.MQTT_TOPIC_ROOT || "iot-monitor",
+    // TLS: đặt MQTT_CA_PATH khi broker dùng chứng chỉ tự ký (mqtts)
+    caPath: process.env.MQTT_CA_PATH || "",
+    rejectUnauthorized: process.env.MQTT_TLS_REJECT_UNAUTHORIZED !== "false"
   },
   telegram: {
     botToken: process.env.TELEGRAM_BOT_TOKEN || "",

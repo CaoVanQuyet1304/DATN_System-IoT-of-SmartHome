@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const fs = require("fs");
 const mqtt = require("mqtt");
 const Joi = require("joi");
 const env = require("../config/env");
@@ -33,6 +34,32 @@ function parseJsonPayload(message) {
   } catch (error) {
     return null;
   }
+}
+
+/**
+ * Xác thực thiết bị gửi dữ liệu/lệnh qua MQTT để chống giả mạo.
+ * - Nếu thiết bị CHƯA cấu hình authToken => bỏ qua (tương thích ngược).
+ * - Nếu thiết bị ĐÃ cấu hình authToken => payload phải gửi kèm token khớp.
+ *   Hỗ trợ các khóa: token | authToken | deviceToken.
+ */
+function verifyDeviceToken(device, payload) {
+  const expected = device && device.authToken;
+  if (!expected) {
+    return true;
+  }
+
+  const provided = payload && (payload.token || payload.authToken || payload.deviceToken);
+  if (!provided) {
+    return false;
+  }
+
+  const a = Buffer.from(String(expected));
+  const b = Buffer.from(String(provided));
+  if (a.length !== b.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(a, b);
 }
 
 function emitRealtimeEvent(primaryEvent, legacyEvent, payload) {
@@ -120,7 +147,12 @@ async function handleStatusMessage(deviceCode, payload, isRetained = false) {
   }
 
   const device = await findOrCreateDevice(deviceCode, payload.deviceType || "sensor_node");
-  
+
+  if (!verifyDeviceToken(device, payload)) {
+    console.warn(`[MQTT] Từ chối status: token không hợp lệ cho thiết bị ${deviceCode}`);
+    return;
+  }
+
   // Nếu thiết bị bị dừng kết nối (isActive = false), bỏ qua cập nhật từ simulator
   if (!device.isActive) {
     console.log(`[MQTT] Bỏ qua status message cho thiết bị không hoạt động: ${deviceCode}`);
@@ -155,7 +187,12 @@ async function handleTelemetryMessage(deviceCode, payload) {
   }
 
   const device = await findOrCreateDevice(deviceCode);
-  
+
+  if (!verifyDeviceToken(device, validatedPayload)) {
+    console.warn(`[MQTT] Từ chối telemetry: token không hợp lệ cho thiết bị ${deviceCode}`);
+    return;
+  }
+
   // Bỏ qua telemetry của thiết bị đã bị vô hiệu hóa hoặc ngắt kết nối thủ công.
   if (!device.isActive) {
     console.log(`[MQTT] Bỏ qua telemetry message cho thiết bị không hoạt động: ${deviceCode}`);
@@ -176,7 +213,15 @@ async function handleTelemetryMessage(deviceCode, payload) {
     water_level: "water_level"
   };
 
-  const EXCLUDED_KEYS = new Set(["deviceCode", "timestamp", "deviceType", "_state"]);
+  const EXCLUDED_KEYS = new Set([
+    "deviceCode",
+    "timestamp",
+    "deviceType",
+    "_state",
+    "token",
+    "authToken",
+    "deviceToken"
+  ]);
   const sensorKeys = Object.keys(validatedPayload).filter(
     (key) => !EXCLUDED_KEYS.has(key) && typeof validatedPayload[key] !== "object"
   );
@@ -226,6 +271,11 @@ async function handleAckMessage(deviceCode, payload) {
   });
 
   if (!command) {
+    return;
+  }
+
+  if (!verifyDeviceToken(command.device, payload)) {
+    console.warn(`[MQTT] Từ chối ACK: token không hợp lệ cho thiết bị ${deviceCode}`);
     return;
   }
 
@@ -346,13 +396,27 @@ function publishAsync(topic, payload) {
 }
 
 async function initializeMqtt() {
-  mqttClient = mqtt.connect(env.mqtt.brokerUrl, {
+  const connectOptions = {
     clientId: env.mqtt.clientId,
     username: env.mqtt.username || undefined,
     password: env.mqtt.password || undefined,
     reconnectPeriod: 5000,
     clean: true
-  });
+  };
+
+  // Hỗ trợ TLS (mqtts://). Nếu broker dùng chứng chỉ tự ký, trỏ MQTT_CA_PATH.
+  if (env.mqtt.caPath) {
+    try {
+      connectOptions.ca = fs.readFileSync(env.mqtt.caPath);
+    } catch (error) {
+      console.error("[MQTT] Không đọc được CA tại MQTT_CA_PATH:", error.message);
+    }
+  }
+  if (env.mqtt.rejectUnauthorized === false) {
+    connectOptions.rejectUnauthorized = false;
+  }
+
+  mqttClient = mqtt.connect(env.mqtt.brokerUrl, connectOptions);
 
   mqttClient.on("connect", () => {
     console.log("[MQTT] Đã kết nối đến broker");
@@ -439,5 +503,7 @@ module.exports = {
   initializeMqtt,
   publishDeviceCommand,
   routeIncomingMessage,
-  markStaleDevicesOffline
+  markStaleDevicesOffline,
+  markTimedOutCommands,
+  verifyDeviceToken
 };

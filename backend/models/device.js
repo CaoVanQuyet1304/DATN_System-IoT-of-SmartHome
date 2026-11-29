@@ -96,6 +96,12 @@ module.exports = (sequelize) =>
         allowNull: false,
         defaultValue: true,
         field: "is_active"
+      },
+      authToken: {
+        type: DataTypes.STRING(64),
+        allowNull: true,
+        field: "auth_token",
+        comment: "Token xác thực thiết bị khi gửi MQTT (rỗng = không bắt buộc)"
       }
     },
     {
