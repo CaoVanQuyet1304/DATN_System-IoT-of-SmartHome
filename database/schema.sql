@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS devices (
   device_type ENUM('sensor_node', 'actuator', 'hybrid', 'sensor', 'gateway', 'camera', 'utility') NOT NULL DEFAULT 'sensor_node',
   components JSON DEFAULT NULL COMMENT 'Danh sách các thành phần phần cứng: actuators, sensors, pwmChannels',
   is_active TINYINT(1) NOT NULL DEFAULT 1,
-  auth_token VARCHAR(64) DEFAULT NULL COMMENT 'Token xác thực thiết bị gửi MQTT (NULL = không bắt buộc)',
+  auth_token VARCHAR(64) DEFAULT NULL COMMENT 'Token bắt buộc để xác thực thiết bị gửi MQTT (NULL = bản tin MQTT bị từ chối)',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_device_code (device_code),
@@ -448,7 +448,7 @@ DELIMITER ;
 --
 -- 3. Nếu database đã tồn tại (nâng cấp, không tạo lại), chạy migration:
 --    ALTER TABLE devices ADD COLUMN auth_token VARCHAR(64) DEFAULT NULL
---      COMMENT 'Token xác thực thiết bị gửi MQTT (NULL = không bắt buộc)';
+--      COMMENT 'Token bắt buộc để xác thực thiết bị gửi MQTT';
 --    CREATE INDEX idx_status_expires ON device_commands (status, expires_at);
 --
 -- 4. Kiểm tra tables đã tạo:

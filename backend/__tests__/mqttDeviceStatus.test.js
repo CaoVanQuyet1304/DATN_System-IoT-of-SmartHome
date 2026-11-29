@@ -1,7 +1,7 @@
 jest.mock("../models", () => ({
   Device: {
     findAll: jest.fn(),
-    findOrCreate: jest.fn()
+    findOne: jest.fn()
   },
   DeviceCommand: {},
   SensorData: { create: jest.fn() }
@@ -21,6 +21,7 @@ const {
   markStaleDevicesOffline,
   routeIncomingMessage
 } = require("../services/mqttService");
+const DEVICE_TOKEN = "c".repeat(64);
 
 describe("MQTT device status", () => {
   beforeEach(() => {
@@ -34,7 +35,7 @@ describe("MQTT device status", () => {
       { retain: true }
     );
 
-    expect(Device.findOrCreate).not.toHaveBeenCalled();
+    expect(Device.findOne).not.toHaveBeenCalled();
     expect(emitEvent).not.toHaveBeenCalled();
   });
 
@@ -42,17 +43,18 @@ describe("MQTT device status", () => {
     const device = {
       id: 8,
       deviceCode: "HVAC-01",
+      authToken: DEVICE_TOKEN,
       isActive: true,
       isOnline: false,
       update: jest.fn(async function (values) {
         Object.assign(this, values);
       })
     };
-    Device.findOrCreate.mockResolvedValue([device]);
+    Device.findOne.mockResolvedValue(device);
 
     await routeIncomingMessage(
       "iot-monitor/devices/HVAC-01/status",
-      Buffer.from(JSON.stringify({ status: "online", deviceType: "hybrid" })),
+      Buffer.from(JSON.stringify({ status: "online", deviceType: "hybrid", token: DEVICE_TOKEN })),
       { retain: false }
     );
 
@@ -71,13 +73,14 @@ describe("MQTT device status", () => {
     const device = {
       id: 8,
       deviceCode: "HVAC-01",
+      authToken: DEVICE_TOKEN,
       isActive: true,
       components: null,
       update: jest.fn(async function (values) {
         Object.assign(this, values);
       })
     };
-    Device.findOrCreate.mockResolvedValue([device]);
+    Device.findOne.mockResolvedValue(device);
     SensorData.create.mockImplementation(async (values) => values);
     checkRules.mockResolvedValue(undefined);
 
@@ -86,6 +89,7 @@ describe("MQTT device status", () => {
       "iot-monitor/devices/HVAC-01/telemetry",
       Buffer.from(JSON.stringify({
         deviceCode: "HVAC-01",
+        token: DEVICE_TOKEN,
         timestamp: 1609459200000,
         temperature: 24,
         humidity: 55

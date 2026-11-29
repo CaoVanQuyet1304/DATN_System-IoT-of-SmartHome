@@ -22,6 +22,7 @@
 
 const mqtt = require("mqtt");
 const env = require("../backend/config/env");
+const { assertDeviceTokens, getDeviceToken } = require("../backend/utils/simulatorAuth");
 
 function readArgs() {
   const args = {};
@@ -51,6 +52,7 @@ function deviceCode(index) {
 function buildTelemetry(code) {
   return {
     deviceCode: code,
+    token: getDeviceToken(code),
     timestamp: new Date().toISOString(),
     temperature: Number((20 + Math.random() * 15).toFixed(2)),
     humidity: Number((40 + Math.random() * 40).toFixed(2)),
@@ -65,6 +67,11 @@ function publishJson(client, topic, payload) {
 }
 
 async function main() {
+  const deviceCodes = Array.from({ length: DEVICE_COUNT }, (_, index) => deviceCode(index + 1));
+  if (!assertDeviceTokens(deviceCodes)) {
+    throw new Error("Hãy cấp token cho các thiết bị load test trước khi chạy.");
+  }
+
   console.log("[LoadTest] Cấu hình:", {
     broker: env.mqtt.brokerUrl,
     topicRoot,
@@ -98,7 +105,8 @@ async function main() {
     await publishJson(client, `${topicRoot}/devices/${code}/status`, {
       deviceCode: code,
       status: "online",
-      deviceType: "sensor_node"
+      deviceType: "sensor_node",
+      token: getDeviceToken(code)
     });
     statusCount += 1;
   }

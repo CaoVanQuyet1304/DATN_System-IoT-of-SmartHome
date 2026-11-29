@@ -291,13 +291,42 @@ MQTT_TOPIC_ROOT=iot-monitor
 ```json
 {
   "deviceCode": "SENSOR-01",
+  "token": "<token được cấp riêng cho SENSOR-01>",
   "temperature": 26.5,
   "humidity": 60,
   "lux": 320
 }
 ```
 
-> Quan trọng: `deviceCode` trong payload và `<CODE>` trên topic phải **trùng với `device_code` của thiết bị đã tạo trong hệ thống**. Backend đánh dấu thiết bị **offline** nếu không nhận được status/telemetry trong **60 giây**; thiết bị cần gửi heartbeat định kỳ (khoảng 20 giây) để giữ trạng thái online.
+**Đăng ký và cấp token thiết bị:**
+
+1. Tạo thiết bị trước trong trang quản lý thiết bị hoặc qua API.
+2. Cấp token cho một hoặc nhiều thiết bị đã đăng ký:
+
+```bash
+npm run device:token -- HVAC-01 AIR-01
+```
+
+Lệnh in ra token mới dạng JSON. Mỗi lần chạy sẽ **đổi token cũ**, vì vậy cần cập nhật token trên thiết bị ngay sau khi chạy. Lưu token ở nơi bí mật, không commit vào Git.
+
+Với simulator, đặt các cặp mã thiết bị/token vào `.env`:
+
+```dotenv
+SIMULATOR_DEVICE_TOKENS={"HVAC-01":"<token>","AIR-01":"<token>"}
+```
+
+Với ESP32/Wokwi, tạo một file `device_secrets.h` cạnh sketch để giữ token ngoài mã nguồn được Git theo dõi:
+
+```cpp
+#pragma once
+#define DEVICE_AUTH_TOKEN "dán-token-vừa-cấp-tại-đây"
+```
+
+Tệp `device_secrets.h` đã được thêm vào `.gitignore`. Không đưa file này lên GitHub hoặc vào gói nộp. Bản tin `status`, `telemetry` và `acks` đều phải gửi token.
+
+> Backend chỉ nhận bản tin từ thiết bị đã tồn tại trong cơ sở dữ liệu và đã được cấp token hợp lệ. Thiết bị lạ, thiết bị chưa có token, token sai hoặc `deviceCode` trong payload không khớp mã trên topic đều bị từ chối; backend không tự tạo thiết bị khi nhận MQTT nữa. Không bật retain cho bản tin status chứa token, để broker không lưu lại thông tin xác thực.
+
+Backend đánh dấu thiết bị **offline** nếu không nhận được status/telemetry trong **60 giây**; thiết bị cần gửi heartbeat định kỳ (khoảng 20 giây) để giữ trạng thái online.
 
 ---
 
@@ -309,6 +338,20 @@ Không có phần cứng vẫn có thể chạy thử toàn bộ luồng phần 
 npm run simulate         # Giả lập nhiều thiết bị, gửi số liệu tự động
 npm run simulate:demo    # Giả lập tương tác, điều khiển giá trị từ terminal
 ```
+
+Trước khi chạy simulator, tạo thiết bị trên trang quản lý và cấp token cho các mã tương ứng. Ví dụ chế độ demo:
+
+```bash
+npm run device:token -- DEMO-SENSOR-01 DEMO-ACTUATOR-01
+```
+
+Đưa JSON token mà lệnh in ra vào `SIMULATOR_DEVICE_TOKENS` trong `.env`, rồi mới chạy simulator. Để chuẩn bị 50 thiết bị kiểm thử tải (lệnh này đăng ký các thiết bị `LOAD-0001` đến `LOAD-0050` và cấp token):
+
+```bash
+npm run device:token -- --loadtest=50
+```
+
+Đưa JSON token được in ra vào `.env` rồi chạy `npm run loadtest`. Chỉ chạy load test sau khi đã cấu hình đúng token; bản tin từ thiết bị chưa provision sẽ bị backend từ chối.
 
 Thiết bị mặc định có sẵn trong simulator: `MULTI-01`, `MULTI-02`, `SENSOR-01/02/03`, `AIR-01`, `WEATHER-01`, `SOIL-01`, `DEMO-SENSOR-01`, `DEMO-ACTUATOR-01`... (xem danh sách đầy đủ trong [`simulator.js`](simulator.js) và [`demo-simulator.js`](demo-simulator.js)).
 
@@ -432,6 +475,9 @@ Base URL: `http://localhost:4001/api`. Các API bảo vệ cần header `Authori
 | `npm --prefix frontend run build` | Build frontend ra `frontend/dist` |
 | `npm run simulate` | Chạy simulator nhiều thiết bị tự động |
 | `npm run simulate:demo` | Chạy simulator tương tác |
+| `npm run device:token -- <CODE...>` | Cấp/đổi token cho các thiết bị đã đăng ký |
+| `npm run device:token -- --loadtest=50` | Tạo 50 thiết bị kiểm thử và cấp token |
+| `npm run loadtest` | Đo tải MQTT với các thiết bị đã provision |
 | `npm test` | Chạy toàn bộ test (Jest) |
 | `npm run check` | Kiểm tra cú pháp các file JS chính |
 

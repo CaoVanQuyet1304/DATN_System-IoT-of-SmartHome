@@ -1,6 +1,7 @@
 const mqtt = require("mqtt");
 const readline = require("readline");
 const env = require("./backend/config/env");
+const { assertDeviceTokens, getDeviceToken } = require("./backend/utils/simulatorAuth");
 
 const topicRoot = env.mqtt.topicRoot;
 const telemetryIntervalMs = 3000;
@@ -59,6 +60,7 @@ function publishTelemetry(client) {
   const telemetry = {
     deviceCode: devices[0].deviceCode,
     timestamp: new Date().toISOString(),
+    token: getDeviceToken(devices[0].deviceCode),
     ...sensorValues
   };
   client.publish(deviceTopic(devices[0].deviceCode, "telemetry"), JSON.stringify(telemetry), { qos: 1 });
@@ -144,7 +146,8 @@ function handleCommand(client, message) {
     status: handled ? "acked" : "failed",
     deviceCode: devices[1].deviceCode,
     state: { ...actuatorState },
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
+    token: getDeviceToken(devices[1].deviceCode)
   };
   if (!handled) {
     ack.error = `Hành động không hỗ trợ hoặc payload không hợp lệ: ${command.action}`;
@@ -162,6 +165,7 @@ function handleCommand(client, message) {
 }
 
 function createDeviceClient(device) {
+  const token = getDeviceToken(device.deviceCode);
   let heartbeatTimer;
   const client = mqtt.connect(env.mqtt.brokerUrl, {
     clientId: `demo-${device.deviceCode}-${process.pid}`,
@@ -170,9 +174,9 @@ function createDeviceClient(device) {
     reconnectPeriod: 3000,
     will: {
       topic: deviceTopic(device.deviceCode, "status"),
-      payload: JSON.stringify({ status: "offline", deviceType: device.deviceType }),
+      payload: JSON.stringify({ status: "offline", deviceType: device.deviceType, token }),
       qos: 1,
-      retain: true
+      retain: false
     }
   });
   const statusTopic = deviceTopic(device.deviceCode, "status");
@@ -183,9 +187,10 @@ function createDeviceClient(device) {
         status: "online",
         deviceType: device.deviceType,
         components: device.components,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
+        token
       }),
-      { qos: 1, retain: true }
+      { qos: 1, retain: false }
     );
   };
   client.statusTopic = statusTopic;
@@ -281,9 +286,10 @@ function shutdown() {
         status: "offline",
         deviceType: client.device.deviceType,
         components: client.device.components,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
+        token: getDeviceToken(client.device.deviceCode)
       }),
-      { qos: 1, retain: true },
+      { qos: 1, retain: false },
       (error) => {
         if (error) {
           console.error(`[DEMO] Không gửi được trạng thái offline cho ${client.device.deviceCode}:`, error.message);
@@ -298,6 +304,11 @@ function shutdown() {
 }
 
 function startSimulator() {
+  if (!assertDeviceTokens(devices.map((device) => device.deviceCode))) {
+    process.exitCode = 1;
+    return;
+  }
+
   sensorClient = createDeviceClient(devices[0]);
   createDeviceClient(devices[1]);
   telemetryTimer = setInterval(() => publishTelemetry(sensorClient), telemetryIntervalMs);

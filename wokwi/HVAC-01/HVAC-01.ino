@@ -17,6 +17,13 @@
 #include <WiFiUdp.h>
 #include <stdint.h>
 
+#if __has_include("device_secrets.h")
+#include "device_secrets.h"
+#endif
+#ifndef DEVICE_AUTH_TOKEN
+#define DEVICE_AUTH_TOKEN "unprovisioned-device-token"
+#endif
+
 const char* WIFI_SSID   = "Wokwi-GUEST";
 const char* WIFI_PASS   = "";
 const char* MQTT_HOST   = "w107cc9d.ala.asia-southeast1.emqxsl.com";
@@ -135,6 +142,7 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
     ack["commandId"] = cmdId;
     ack["status"]    = handled ? "acked" : "failed";
     ack["deviceCode"]= DEVICE_CODE;
+    ack["token"]     = DEVICE_AUTH_TOKEN;
     if (!handled) ack["error"] = "Unsupported action or invalid payload";
     char buf[256]; serializeJson(ack, buf);
     String destination = doc["ackTopic"].as<String>();
@@ -159,19 +167,41 @@ void connectMQTT() {
   mqtt.setKeepAlive(60);
   mqtt.setSocketTimeout(15);
   String cid = String("hvac-") + DEVICE_CODE;
-  const char* willMessage =
-    "{\"status\":\"offline\",\"deviceType\":\"hybrid\",\"deviceCode\":\"HVAC-01\"}";
+  String willMessage = String("{\"status\":\"offline\",\"deviceType\":\"hybrid\",\"deviceCode\":\"HVAC-01\",\"token\":\"")
+    + DEVICE_AUTH_TOKEN + "\"}";
   while (!mqtt.connected()) {
     String status = statusTopic();
-    if (mqtt.connect(cid.c_str(), MQTT_USER, MQTT_PASS, status.c_str(), 1, true, willMessage)) {
+    if (mqtt.connect(cid.c_str(), MQTT_USER, MQTT_PASS, status.c_str(), 1, false, willMessage.c_str())) {
       Serial.println("[MQTT] Connected");
       mqttWasConnected = true;
       lastStatusPub = 0;
       if (!mqtt.subscribe(commandTopic().c_str())) {
         Serial.printf("[MQTT] Command subscribe failed, state=%d\n", mqtt.state());
       }
-      if (!mqtt.publish(statusTopic().c_str(),
-        "{\"status\":\"online\",\"deviceType\":\"hybrid\",\"deviceCode\":\"HVAC-01\",\"components\":{\"controls\":[{\"type\":\"fan\",\"actuatorCount\":1,\"pwmCount\":1}],\"actuators\":[{\"channel\":1,\"label\":\"AC relay\",\"state\":\"ON\"}],\"pwmChannels\":[{\"channel\":1,\"label\":\"Fan speed\",\"value\":2}]}}", false)) {
+      StaticJsonDocument<512> statusDoc;
+      statusDoc["status"] = "online";
+      statusDoc["deviceType"] = "hybrid";
+      statusDoc["deviceCode"] = DEVICE_CODE;
+      statusDoc["token"] = DEVICE_AUTH_TOKEN;
+      JsonObject components = statusDoc.createNestedObject("components");
+      JsonArray controls = components.createNestedArray("controls");
+      JsonObject fanControl = controls.createNestedObject();
+      fanControl["type"] = "fan";
+      fanControl["actuatorCount"] = 1;
+      fanControl["pwmCount"] = 1;
+      JsonArray actuators = components.createNestedArray("actuators");
+      JsonObject relay = actuators.createNestedObject();
+      relay["channel"] = 1;
+      relay["label"] = "AC relay";
+      relay["state"] = "ON";
+      JsonArray pwmChannels = components.createNestedArray("pwmChannels");
+      JsonObject pwm = pwmChannels.createNestedObject();
+      pwm["channel"] = 1;
+      pwm["label"] = "Fan speed";
+      pwm["value"] = 2;
+      char statusPayload[512];
+      serializeJson(statusDoc, statusPayload, sizeof(statusPayload));
+      if (!mqtt.publish(statusTopic().c_str(), statusPayload, false)) {
         Serial.printf("[MQTT] Status publish failed, state=%d\n", mqtt.state());
       } else {
         lastStatusPub = millis();
@@ -218,9 +248,14 @@ void loop() {
   mqtt.loop();
 
   if (millis() - lastStatusPub >= STATUS_INTERVAL_MS) {
-    const char* onlineStatus =
-      "{\"status\":\"online\",\"deviceType\":\"hybrid\",\"deviceCode\":\"HVAC-01\"}";
-    if (mqtt.publish(statusTopic().c_str(), onlineStatus, false)) {
+    StaticJsonDocument<192> statusDoc;
+    statusDoc["status"] = "online";
+    statusDoc["deviceType"] = "hybrid";
+    statusDoc["deviceCode"] = DEVICE_CODE;
+    statusDoc["token"] = DEVICE_AUTH_TOKEN;
+    char statusPayload[192];
+    serializeJson(statusDoc, statusPayload, sizeof(statusPayload));
+    if (mqtt.publish(statusTopic().c_str(), statusPayload, false)) {
       lastStatusPub = millis();
       Serial.println("[MQTT] Online heartbeat published");
     } else {
@@ -245,8 +280,9 @@ void loop() {
     updateOLED(temp, hum);
 
     // Telemetry: cả sensor data lẫn trạng thái điều khiển
-    StaticJsonDocument<256> doc;
+    StaticJsonDocument<384> doc;
     doc["deviceCode"]  = DEVICE_CODE;
+    doc["token"]       = DEVICE_AUTH_TOKEN;
     // Timestamp chỉ mang tính tham khảo; backend dùng thời gian nhận dữ liệu phía server.
     unsigned long epochTime = timeClient.getEpochTime();
     if (epochTime < 1000000000UL) {
@@ -261,7 +297,7 @@ void loop() {
     state["mode"]       = acState.mode;
     state["fan_speed"]  = acState.fanSpeed;
 
-    char payload[256];
+    char payload[384];
     serializeJson(doc, payload);
     if (mqtt.publish(telemetryTopic().c_str(), payload)) {
       Serial.printf("[PUB] temp=%.1f hum=%.1f targetTemp=%.1f\n", temp, hum, acState.targetTemp);

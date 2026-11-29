@@ -10,6 +10,7 @@ wokwi/*/build/
 .env
 .env.*
 !.env.example
+device_secrets.h
 
 # Log & coverage
 *.log

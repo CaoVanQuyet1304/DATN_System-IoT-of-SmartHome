@@ -18,6 +18,13 @@
 #include <ArduinoJson.h>
 #include <DHT.h>
 
+#if __has_include("device_secrets.h")
+#include "device_secrets.h"
+#endif
+#ifndef DEVICE_AUTH_TOKEN
+#define DEVICE_AUTH_TOKEN "unprovisioned-device-token"
+#endif
+
 // =====================================================
 // 1. WIFI CONFIGURATION
 // =====================================================
@@ -124,6 +131,7 @@ void publishStatus() {
   StaticJsonDocument<768> doc;
 
   doc["deviceCode"] = DEVICE_CODE;
+  doc["token"] = DEVICE_AUTH_TOKEN;
   doc["deviceType"] = "hybrid";
   doc["status"] = "online";
   doc["online"] = true;
@@ -183,14 +191,15 @@ void publishTelemetry() {
     return;
   }
 
-  StaticJsonDocument<256> doc;
+  StaticJsonDocument<384> doc;
 
   doc["deviceCode"] = DEVICE_CODE;
+  doc["token"] = DEVICE_AUTH_TOKEN;
   doc["timestamp"] = millis();
   doc["temperature"] = temperature;
   doc["humidity"] = humidity;
 
-  char buffer[256];
+  char buffer[384];
   serializeJson(doc, buffer, sizeof(buffer));
 
   bool success = mqttClient.publish(
@@ -226,6 +235,7 @@ void publishACK(
   StaticJsonDocument<384> doc;
 
   doc["deviceCode"] = DEVICE_CODE;
+  doc["token"] = DEVICE_AUTH_TOKEN;
   doc["commandId"] = commandId;
   doc["action"] = action;
   doc["status"] = success ? "acked" : "failed";
@@ -418,13 +428,14 @@ void connectMQTT() {
 
   Serial.println("[MQTT] Connecting to EMQX Cloud...");
 
-  StaticJsonDocument<128> willDoc;
+  StaticJsonDocument<192> willDoc;
 
   willDoc["deviceCode"] = DEVICE_CODE;
+  willDoc["token"] = DEVICE_AUTH_TOKEN;
   willDoc["status"] = "offline";
   willDoc["online"] = false;
 
-  char willMessage[128];
+  char willMessage[192];
   serializeJson(willDoc, willMessage, sizeof(willMessage));
 
   bool connected = mqttClient.connect(
@@ -433,7 +444,7 @@ void connectMQTT() {
     MQTT_PASSWORD,
     statusTopic.c_str(),
     1,
-    true,
+    false,
     willMessage
   );
 

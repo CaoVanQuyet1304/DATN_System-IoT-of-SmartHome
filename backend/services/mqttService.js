@@ -38,23 +38,23 @@ function parseJsonPayload(message) {
 
 /**
  * Xác thực thiết bị gửi dữ liệu/lệnh qua MQTT để chống giả mạo.
- * - Nếu thiết bị CHƯA cấu hình authToken => bỏ qua (tương thích ngược).
- * - Nếu thiết bị ĐÃ cấu hình authToken => payload phải gửi kèm token khớp.
+ * - Thiết bị phải được đăng ký và có authToken.
+ * - Payload phải gửi kèm token khớp.
  *   Hỗ trợ các khóa: token | authToken | deviceToken.
  */
 function verifyDeviceToken(device, payload) {
   const expected = device && device.authToken;
-  if (!expected) {
-    return true;
-  }
-
-  const provided = payload && (payload.token || payload.authToken || payload.deviceToken);
-  if (!provided) {
+  if (typeof expected !== "string" || !/^[a-f\d]{64}$/i.test(expected)) {
     return false;
   }
 
-  const a = Buffer.from(String(expected));
-  const b = Buffer.from(String(provided));
+  const provided = payload && (payload.token || payload.authToken || payload.deviceToken);
+  if (typeof provided !== "string" || !/^[a-f\d]{64}$/i.test(provided)) {
+    return false;
+  }
+
+  const a = Buffer.from(expected);
+  const b = Buffer.from(provided);
   if (a.length !== b.length) {
     return false;
   }
@@ -67,16 +67,22 @@ function emitRealtimeEvent(primaryEvent, legacyEvent, payload) {
   emitEvent(primaryEvent, payload);
 }
 
-async function findOrCreateDevice(deviceCode, deviceType = "sensor_node") {
-  const [device] = await Device.findOrCreate({
-    where: { deviceCode },
-    defaults: {
-      deviceCode,
-      name: `Thiết bị ${deviceCode}`,
-      location: "Chưa cập nhật",
-      deviceType
-    }
-  });
+async function findAuthenticatedDevice(deviceCode, payload, channel) {
+  const device = await Device.findOne({ where: { deviceCode } });
+  if (!device) {
+    console.warn(`[MQTT] Từ chối ${channel}: thiết bị ${deviceCode} chưa được đăng ký`);
+    return null;
+  }
+
+  if (!device.authToken) {
+    console.warn(`[MQTT] Từ chối ${channel}: thiết bị ${deviceCode} chưa được cấp token`);
+    return null;
+  }
+
+  if (!verifyDeviceToken(device, payload)) {
+    console.warn(`[MQTT] Từ chối ${channel}: token không hợp lệ cho thiết bị ${deviceCode}`);
+    return null;
+  }
 
   return device;
 }
@@ -146,10 +152,8 @@ async function handleStatusMessage(deviceCode, payload, isRetained = false) {
     return;
   }
 
-  const device = await findOrCreateDevice(deviceCode, payload.deviceType || "sensor_node");
-
-  if (!verifyDeviceToken(device, payload)) {
-    console.warn(`[MQTT] Từ chối status: token không hợp lệ cho thiết bị ${deviceCode}`);
+  const device = await findAuthenticatedDevice(deviceCode, payload, "status");
+  if (!device) {
     return;
   }
 
@@ -186,10 +190,13 @@ async function handleTelemetryMessage(deviceCode, payload) {
     return;
   }
 
-  const device = await findOrCreateDevice(deviceCode);
+  if (validatedPayload.deviceCode !== deviceCode) {
+    console.warn(`[MQTT] Từ chối telemetry: deviceCode không khớp topic ${deviceCode}`);
+    return;
+  }
 
-  if (!verifyDeviceToken(device, validatedPayload)) {
-    console.warn(`[MQTT] Từ chối telemetry: token không hợp lệ cho thiết bị ${deviceCode}`);
+  const device = await findAuthenticatedDevice(deviceCode, validatedPayload, "telemetry");
+  if (!device) {
     return;
   }
 
@@ -260,6 +267,11 @@ async function handleTelemetryMessage(deviceCode, payload) {
 }
 
 async function handleAckMessage(deviceCode, payload) {
+  const device = await findAuthenticatedDevice(deviceCode, payload, "ACK");
+  if (!device) {
+    return;
+  }
+
   const commandId = String(payload.command_id || payload.commandId || "").trim();
   if (!commandId) {
     return;
@@ -274,8 +286,8 @@ async function handleAckMessage(deviceCode, payload) {
     return;
   }
 
-  if (!verifyDeviceToken(command.device, payload)) {
-    console.warn(`[MQTT] Từ chối ACK: token không hợp lệ cho thiết bị ${deviceCode}`);
+  if (!command.device || command.device.id !== device.id) {
+    console.warn(`[MQTT] Từ chối ACK: lệnh ${commandId} không thuộc thiết bị ${deviceCode}`);
     return;
   }
 
@@ -449,6 +461,9 @@ async function publishDeviceCommand(deviceOrCode, payload) {
   const device = await resolveDevice(deviceOrCode);
   if (!device) {
     throw new Error("Không tìm thấy thiết bị để gửi lệnh");
+  }
+  if (!device.authToken) {
+    throw new Error("Thiết bị chưa được cấp token xác thực MQTT");
   }
 
   const settings = await getEffectiveSettings(device.id);

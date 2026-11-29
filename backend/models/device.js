@@ -1,7 +1,7 @@
 const { DataTypes } = require("sequelize");
 
-module.exports = (sequelize) =>
-  sequelize.define(
+module.exports = (sequelize) => {
+  const Device = sequelize.define(
     "Device",
     {
       deviceCode: {
@@ -101,7 +101,7 @@ module.exports = (sequelize) =>
         type: DataTypes.STRING(64),
         allowNull: true,
         field: "auth_token",
-        comment: "Token xác thực thiết bị khi gửi MQTT (rỗng = không bắt buộc)"
+        comment: "Token bắt buộc để xác thực thiết bị khi gửi MQTT"
       }
     },
     {
@@ -109,3 +109,13 @@ module.exports = (sequelize) =>
       underscored: true
     }
   );
+
+  const toJSON = Device.prototype.toJSON;
+  Device.prototype.toJSON = function () {
+    const values = toJSON.call(this);
+    delete values.authToken;
+    return values;
+  };
+
+  return Device;
+};

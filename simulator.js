@@ -1,5 +1,6 @@
 const mqtt = require("mqtt");
 const env = require("./backend/config/env");
+const { assertDeviceTokens, getDeviceToken } = require("./backend/utils/simulatorAuth");
 
 const topicRoot = env.mqtt.topicRoot;
 const statusHeartbeatIntervalMs = 20_000;
@@ -257,6 +258,7 @@ function randomize(base, variance, type) {
 
 function createDeviceClient(profile) {
   const metadata = buildMetadata(profile);
+  const token = getDeviceToken(profile.deviceCode);
   let heartbeatTimer;
   const client = mqtt.connect(env.mqtt.brokerUrl, {
     clientId: `sim-${profile.deviceCode}`,
@@ -269,10 +271,11 @@ function createDeviceClient(profile) {
         status: "offline",
         deviceType: profile.deviceType,
         components: metadata,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
+        token
       }),
       qos: 1,
-      retain: true
+      retain: false
     }
   });
 
@@ -286,9 +289,10 @@ function createDeviceClient(profile) {
           status: "online",
           deviceType: profile.deviceType,
           components: metadata,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
+          token
         }),
-        { qos: 1, retain: true }
+        { qos: 1, retain: false }
       );
     };
     publishOnlineStatus();
@@ -318,7 +322,8 @@ function createDeviceClient(profile) {
             status: "acked",
             deviceCode: profile.deviceCode,
             state: profile.state || null,
-            timestamp: new Date().toISOString()
+            timestamp: new Date().toISOString(),
+            token
           }),
           { qos: 1 }
         );
@@ -340,7 +345,8 @@ function createDeviceClient(profile) {
         }
         const telemetry = {
           deviceCode: profile.deviceCode,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
+          token
         };
         for (const [key, config] of Object.entries(profile.sensors)) {
           telemetry[key] = randomize(config.base, config.var, config.type);
@@ -363,7 +369,11 @@ function createDeviceClient(profile) {
   clients.push({ client, profile, metadata });
 }
 
-profiles.forEach(createDeviceClient);
+if (assertDeviceTokens(profiles.map((profile) => profile.deviceCode))) {
+  profiles.forEach(createDeviceClient);
+} else {
+  process.exitCode = 1;
+}
 
 process.on("SIGINT", () => {
   console.log("\n[SIM] Đang tắt máy giả lập...");
@@ -385,9 +395,10 @@ process.on("SIGINT", () => {
         status: "offline",
         deviceType: profile.deviceType,
         components: metadata,
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
+        token: getDeviceToken(profile.deviceCode)
       }),
-      { qos: 1, retain: true },
+      { qos: 1, retain: false },
       (error) => {
         if (error) {
           console.error(`[SIM] Không gửi được trạng thái offline cho ${profile.deviceCode}:`, error.message);

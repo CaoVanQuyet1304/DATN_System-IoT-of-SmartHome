@@ -12,6 +12,13 @@
 #include <NTPClient.h>
 #include <WiFiUdp.h>
 
+#if __has_include("device_secrets.h")
+#include "device_secrets.h"
+#endif
+#ifndef DEVICE_AUTH_TOKEN
+#define DEVICE_AUTH_TOKEN "unprovisioned-device-token"
+#endif
+
 const char* WIFI_SSID   = "Wokwi-GUEST";
 const char* WIFI_PASS   = "";
 const char* MQTT_HOST   = "w107cc9d.ala.asia-southeast1.emqxsl.com";
@@ -58,8 +65,9 @@ void connectMQTT() {
     if (mqtt.connect(cid.c_str(), MQTT_USER, MQTT_PASS)) {
       Serial.println("[MQTT] Connected");
       String statusTopic = String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/status";
-      if (!mqtt.publish(statusTopic.c_str(),
-        "{\"status\":\"online\",\"deviceType\":\"sensor_node\",\"deviceCode\":\"AIR-01\"}", true)) {
+      String statusPayload = String("{\"status\":\"online\",\"deviceType\":\"sensor_node\",\"deviceCode\":\"AIR-01\",\"token\":\"")
+        + DEVICE_AUTH_TOKEN + "\"}";
+      if (!mqtt.publish(statusTopic.c_str(), statusPayload.c_str(), false)) {
         Serial.printf("[MQTT] Status publish failed, state=%d\n", mqtt.state());
       }
     } else {
@@ -102,8 +110,9 @@ void loop() {
     // Bật LED cảnh báo nếu smoke > 50 ppm
     digitalWrite(LED_PIN, smokePpm > 50 ? HIGH : LOW);
 
-    StaticJsonDocument<256> doc;
+    StaticJsonDocument<384> doc;
     doc["deviceCode"] = DEVICE_CODE;
+    doc["token"] = DEVICE_AUTH_TOKEN;
     // Lấy UTC timestamp từ NTP
     unsigned long epochTime = timeClient.getEpochTime();
     if (epochTime < 1000000000UL) {
@@ -115,7 +124,7 @@ void loop() {
     if (!isnan(temp)) doc["temperature"] = round(temp * 10.0) / 10.0;
     if (!isnan(hum))  doc["humidity"]    = round(hum  * 10.0) / 10.0;
 
-    char payload[256];
+    char payload[384];
     serializeJson(doc, payload);
 
     String topic = String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/telemetry";

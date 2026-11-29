@@ -10,6 +10,7 @@
     "simulate": "node simulator.js",
     "simulate:demo": "node demo-simulator.js",
     "seed": "node scripts/seed.js",
+    "device:token": "node scripts/provision-device-token.js",
     "check": "node --check backend/server.js && node --check backend/app.js && node --check simulator.js && node --check demo-simulator.js",
     "loadtest": "node scripts/loadtest.js",
     "test": "jest --detectOpenHandles --testTimeout=10000",
