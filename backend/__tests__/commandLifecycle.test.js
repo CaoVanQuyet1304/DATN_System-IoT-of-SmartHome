@@ -1,7 +1,7 @@
 jest.mock("../models", () => ({
   Device: {
-    findAll: jest.fn(),
-    findOrCreate: jest.fn()
+    findOne: jest.fn(),
+    findAll: jest.fn()
   },
   DeviceCommand: { findAll: jest.fn() },
   SensorData: { create: jest.fn() }

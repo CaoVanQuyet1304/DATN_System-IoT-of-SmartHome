@@ -15,7 +15,6 @@
     "loadtest": "node scripts/loadtest.js",
     "test": "jest --detectOpenHandles --testTimeout=10000",
     "test:unit": "jest --testPathPattern=backend/__tests__/ --detectOpenHandles",
-    "test:integration": "jest --testPathPattern=tests/integration/ --detectOpenHandles",
     "test:coverage": "jest --coverage --detectOpenHandles"
   },
   "repository": "https://github.com/CaoVanQuyet1304/IoT-device-monitoring-system.git",
