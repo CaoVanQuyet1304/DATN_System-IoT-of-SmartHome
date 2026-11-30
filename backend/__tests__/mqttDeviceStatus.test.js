@@ -4,7 +4,8 @@ jest.mock("../models", () => ({
     findOne: jest.fn()
   },
   DeviceCommand: {},
-  SensorData: { create: jest.fn() }
+  SensorData: { create: jest.fn() },
+  RevokedDevice: { findOne: jest.fn() }
 }));
 
 jest.mock("../services/socketService", () => ({ emitEvent: jest.fn() }));

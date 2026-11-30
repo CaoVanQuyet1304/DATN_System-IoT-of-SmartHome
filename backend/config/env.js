@@ -22,13 +22,17 @@ module.exports = {
   },
   mqtt: {
     brokerUrl: process.env.MQTT_BROKER_URL || "mqtt://localhost:1883",
-    username: process.env.MQTT_USERNAME || "",
-    password: process.env.MQTT_PASSWORD || "",
+    username: process.env.MQTT_USERNAME || "cvquyet0103",
+    password: process.env.MQTT_PASSWORD || "123456",
     clientId: process.env.MQTT_CLIENT_ID || "server-iot-monitor",
+    qos: Number(process.env.MQTT_QOS || 1),
     topicRoot: process.env.MQTT_TOPIC_ROOT || "iot-monitor",
     // TLS: đặt MQTT_CA_PATH khi broker dùng chứng chỉ tự ký (mqtts)
     caPath: process.env.MQTT_CA_PATH || "",
-    rejectUnauthorized: process.env.MQTT_TLS_REJECT_UNAUTHORIZED !== "false"
+    rejectUnauthorized: process.env.MQTT_TLS_REJECT_UNAUTHORIZED !== "false",
+    // Khoá "nhà máy" dùng để dẫn xuất token danh tính cố định cho từng thiết bị.
+    // Firmware và server phải dùng cùng khoá này thì token mới khớp.
+    enrollmentKey: process.env.DEVICE_ENROLLMENT_KEY || "iot-datn-factory-enrollment-key"
   },
   telegram: {
     botToken: process.env.TELEGRAM_BOT_TOKEN || "",
@@ -43,5 +47,11 @@ module.exports = {
     from: process.env.EMAIL_FROM || "",
     to: process.env.EMAIL_TO || "",
     retryMaxRetries: Number(process.env.EMAIL_RETRY_MAX_RETRIES || 5)
+  },
+  retention: {
+    sensorDataDays: Number(process.env.RETENTION_SENSOR_DATA_DAYS || 30)
+  },
+  device: {
+    heartbeatIntervalSeconds: Number(process.env.DEVICE_HEARTBEAT_INTERVAL_SECONDS || 60)
   }
 };

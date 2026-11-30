@@ -18,12 +18,8 @@
 #include <ArduinoJson.h>
 #include <DHT.h>
 
-#if __has_include("device_secrets.h")
+// Token danh tính nạp sẵn tại nhà máy cho thiết bị này (file tự sinh, không commit).
 #include "device_secrets.h"
-#endif
-#ifndef DEVICE_AUTH_TOKEN
-#define DEVICE_AUTH_TOKEN "unprovisioned-device-token"
-#endif
 
 // =====================================================
 // 1. WIFI CONFIGURATION
@@ -85,6 +81,9 @@ PubSubClient mqttClient(secureClient);
 // 6. DEVICE STATE
 // =====================================================
 
+// Token danh tính nạp sẵn tại nhà máy: thiết bị chỉ cần cấp nguồn là chạy.
+String deviceToken = DEVICE_AUTH_TOKEN;
+
 bool fanState = false;
 bool ledState = false;
 
@@ -131,7 +130,7 @@ void publishStatus() {
   StaticJsonDocument<768> doc;
 
   doc["deviceCode"] = DEVICE_CODE;
-  doc["token"] = DEVICE_AUTH_TOKEN;
+  doc["token"] = deviceToken;
   doc["deviceType"] = "hybrid";
   doc["status"] = "online";
   doc["online"] = true;
@@ -194,7 +193,7 @@ void publishTelemetry() {
   StaticJsonDocument<384> doc;
 
   doc["deviceCode"] = DEVICE_CODE;
-  doc["token"] = DEVICE_AUTH_TOKEN;
+  doc["token"] = deviceToken;
   doc["timestamp"] = millis();
   doc["temperature"] = temperature;
   doc["humidity"] = humidity;
@@ -235,7 +234,7 @@ void publishACK(
   StaticJsonDocument<384> doc;
 
   doc["deviceCode"] = DEVICE_CODE;
-  doc["token"] = DEVICE_AUTH_TOKEN;
+  doc["token"] = deviceToken;
   doc["commandId"] = commandId;
   doc["action"] = action;
   doc["status"] = success ? "acked" : "failed";
@@ -431,7 +430,7 @@ void connectMQTT() {
   StaticJsonDocument<192> willDoc;
 
   willDoc["deviceCode"] = DEVICE_CODE;
-  willDoc["token"] = DEVICE_AUTH_TOKEN;
+  willDoc["token"] = deviceToken;
   willDoc["status"] = "offline";
   willDoc["online"] = false;
 

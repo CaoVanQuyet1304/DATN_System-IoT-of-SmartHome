@@ -12,12 +12,8 @@
 #include <NTPClient.h>
 #include <WiFiUdp.h>
 
-#if __has_include("device_secrets.h")
+// Token danh tính nạp sẵn tại nhà máy cho thiết bị này (file tự sinh, không commit).
 #include "device_secrets.h"
-#endif
-#ifndef DEVICE_AUTH_TOKEN
-#define DEVICE_AUTH_TOKEN "unprovisioned-device-token"
-#endif
 
 const char* WIFI_SSID   = "Wokwi-GUEST";
 const char* WIFI_PASS   = "";
@@ -45,6 +41,9 @@ unsigned long lastPub = 0;
 unsigned long ntpLastSync = 0;
 bool ntpSynced = false;
 
+// Token danh tính nạp sẵn tại nhà máy: chỉ cần cấp nguồn là chạy.
+String deviceToken = DEVICE_AUTH_TOKEN;
+
 // Chuyển đổi giá trị ADC (0-4095) sang ppm tương đối
 // MQ-2 range: 200–10000 ppm LPG; dùng công thức đơn giản cho mô phỏng
 float adcToPpm(int raw) {
@@ -66,7 +65,7 @@ void connectMQTT() {
       Serial.println("[MQTT] Connected");
       String statusTopic = String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/status";
       String statusPayload = String("{\"status\":\"online\",\"deviceType\":\"sensor_node\",\"deviceCode\":\"AIR-01\",\"token\":\"")
-        + DEVICE_AUTH_TOKEN + "\"}";
+        + deviceToken + "\"}";
       if (!mqtt.publish(statusTopic.c_str(), statusPayload.c_str(), false)) {
         Serial.printf("[MQTT] Status publish failed, state=%d\n", mqtt.state());
       }
@@ -112,7 +111,7 @@ void loop() {
 
     StaticJsonDocument<384> doc;
     doc["deviceCode"] = DEVICE_CODE;
-    doc["token"] = DEVICE_AUTH_TOKEN;
+    doc["token"] = deviceToken;
     // Lấy UTC timestamp từ NTP
     unsigned long epochTime = timeClient.getEpochTime();
     if (epochTime < 1000000000UL) {

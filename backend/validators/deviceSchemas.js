@@ -39,7 +39,7 @@ const componentsSchema = Joi.alternatives().try(
     sensors: Joi.object().pattern(Joi.string().trim().max(50), sensorMetaSchema).optional(),
     control_capabilities: Joi.array().items(controlCapabilitySchema).max(50).optional()
   }).unknown(true)
-).optional();
+).allow(null).optional();
 
 const baseSchema = {
   deviceCode: Joi.string().trim().min(3).max(50).pattern(/^[a-zA-Z0-9_-]+$/),

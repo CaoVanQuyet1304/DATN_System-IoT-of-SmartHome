@@ -4,16 +4,16 @@ const mqtt = require("mqtt");
 const Joi = require("joi");
 const env = require("../config/env");
 const { Op } = require("sequelize");
-const { Device, DeviceCommand, SensorData } = require("../models");
+const { Device, DeviceCommand, SensorData, RevokedDevice } = require("../models");
 const { emitEvent } = require("./socketService");
 const { checkRules } = require("./automationService");
 const { maybeCreateAlert } = require("./alertService");
 const { getEffectiveSettings } = require("./settingsService");
 const { mergeDeviceComponents } = require("../utils/deviceComponents");
+const { deriveDeviceToken } = require("../utils/deviceEnrollment");
 
 let mqttClient;
 let timeoutSweepStarted = false;
-const DEVICE_OFFLINE_TIMEOUT_MS = 60_000;
 
 const telemetrySchema = Joi.object({
   deviceCode: Joi.string().required(),
@@ -67,19 +67,52 @@ function emitRealtimeEvent(primaryEvent, legacyEvent, payload) {
   emitEvent(primaryEvent, payload);
 }
 
+function getProvidedToken(payload) {
+  return payload && (payload.token || payload.authToken || payload.deviceToken);
+}
+
+/**
+ * Token danh tính do "nhà máy" dẫn xuất cho deviceCode (ghi sẵn trong firmware).
+ * Dùng để xác minh thiết bị chính hãng ngay cả khi chưa có trong DB.
+ */
+function isFactoryToken(deviceCode, payload) {
+  const provided = getProvidedToken(payload);
+  if (typeof provided !== "string" || !/^[a-f\d]{64}$/i.test(provided)) {
+    return false;
+  }
+  const expected = deriveDeviceToken(deviceCode);
+  return crypto.timingSafeEqual(Buffer.from(provided.toLowerCase()), Buffer.from(expected));
+}
+
 async function findAuthenticatedDevice(deviceCode, payload, channel) {
   const device = await Device.findOne({ where: { deviceCode } });
+
   if (!device) {
-    console.warn(`[MQTT] Từ chối ${channel}: thiết bị ${deviceCode} chưa được đăng ký`);
-    return null;
+    // Zero-touch enrollment: thiết bị chính hãng (token khớp khoá nhà máy) tự được
+    // thêm vào hệ thống trong lần kết nối đầu tiên, lưu token vào DB để dùng lại.
+    if (!isFactoryToken(deviceCode, payload)) {
+      console.warn(`[MQTT] Từ chối ${channel}: thiết bị ${deviceCode} chưa được đăng ký`);
+      return null;
+    }
+
+    // Thiết bị từng bị người dùng xóa khỏi hệ thống thì không tự thêm lại.
+    const revoked = await RevokedDevice.findOne({ where: { deviceCode } });
+    if (revoked) {
+      console.warn(`[MQTT] Từ chối ${channel}: thiết bị ${deviceCode} đã bị xóa khỏi hệ thống, không tự thêm lại`);
+      return null;
+    }
+
+    const created = await Device.create({
+      deviceCode,
+      name: `Thiết bị ${deviceCode}`,
+      authToken: deriveDeviceToken(deviceCode)
+    });
+    console.log(`[MQTT] Tự động thêm thiết bị ${deviceCode} vào hệ thống`);
+    return created;
   }
 
-  if (!device.authToken) {
-    console.warn(`[MQTT] Từ chối ${channel}: thiết bị ${deviceCode} chưa được cấp token`);
-    return null;
-  }
-
-  if (!verifyDeviceToken(device, payload)) {
+  // Chấp nhận token lưu trong DB (đã cấp/thêm trước đó) hoặc token nhà máy.
+  if (!verifyDeviceToken(device, payload) && !isFactoryToken(deviceCode, payload)) {
     console.warn(`[MQTT] Từ chối ${channel}: token không hợp lệ cho thiết bị ${deviceCode}`);
     return null;
   }
@@ -359,7 +392,7 @@ async function markTimedOutCommands() {
 }
 
 async function markStaleDevicesOffline() {
-  const staleBefore = new Date(Date.now() - DEVICE_OFFLINE_TIMEOUT_MS);
+  const staleBefore = new Date(Date.now() - env.device.heartbeatIntervalSeconds * 1000);
   const devices = await Device.findAll({
     where: {
       isOnline: true,
@@ -397,7 +430,7 @@ function startTimeoutSweep() {
 
 function publishAsync(topic, payload) {
   return new Promise((resolve, reject) => {
-    mqttClient.publish(topic, JSON.stringify(payload), { qos: 1 }, (error) => {
+    mqttClient.publish(topic, JSON.stringify(payload), { qos: Number(env.mqtt.qos) || 0 }, (error) => {
       if (error) {
         return reject(error);
       }
@@ -432,9 +465,10 @@ async function initializeMqtt() {
 
   mqttClient.on("connect", () => {
     console.log("[MQTT] Đã kết nối đến broker");
-    mqttClient.subscribe(getTopic("devices/+/status"));
-    mqttClient.subscribe(getTopic("devices/+/telemetry"));
-    mqttClient.subscribe(getTopic("devices/+/acks"));
+    const subscribeOptions = { qos: Number(env.mqtt.qos) || 0 };
+    mqttClient.subscribe(getTopic("devices/+/status"), subscribeOptions);
+    mqttClient.subscribe(getTopic("devices/+/telemetry"), subscribeOptions);
+    mqttClient.subscribe(getTopic("devices/+/acks"), subscribeOptions);
   });
 
   mqttClient.on("message", async (topic, message, packet) => {
@@ -514,8 +548,13 @@ async function publishDeviceCommand(deviceOrCode, payload) {
   }
 }
 
+function isMqttConnected() {
+  return Boolean(mqttClient && mqttClient.connected);
+}
+
 module.exports = {
   initializeMqtt,
+  isMqttConnected,
   publishDeviceCommand,
   routeIncomingMessage,
   markStaleDevicesOffline,

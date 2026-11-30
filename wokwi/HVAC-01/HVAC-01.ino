@@ -17,12 +17,8 @@
 #include <WiFiUdp.h>
 #include <stdint.h>
 
-#if __has_include("device_secrets.h")
+// Token danh tính nạp sẵn tại nhà máy cho thiết bị này (file tự sinh, không commit).
 #include "device_secrets.h"
-#endif
-#ifndef DEVICE_AUTH_TOKEN
-#define DEVICE_AUTH_TOKEN "unprovisioned-device-token"
-#endif
 
 const char* WIFI_SSID   = "Wokwi-GUEST";
 const char* WIFI_PASS   = "";
@@ -55,6 +51,9 @@ unsigned long lastStatusPub = 0;
 unsigned long ntpLastSync = 0;
 bool ntpSynced = false;
 bool mqttWasConnected = false;
+
+// Token danh tính nạp sẵn tại nhà máy: chỉ cần cấp nguồn là chạy.
+String deviceToken = DEVICE_AUTH_TOKEN;
 
 // Trạng thái điều khiển
 struct AcState {
@@ -142,7 +141,7 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
     ack["commandId"] = cmdId;
     ack["status"]    = handled ? "acked" : "failed";
     ack["deviceCode"]= DEVICE_CODE;
-    ack["token"]     = DEVICE_AUTH_TOKEN;
+    ack["token"]     = deviceToken;
     if (!handled) ack["error"] = "Unsupported action or invalid payload";
     char buf[256]; serializeJson(ack, buf);
     String destination = doc["ackTopic"].as<String>();
@@ -168,7 +167,7 @@ void connectMQTT() {
   mqtt.setSocketTimeout(15);
   String cid = String("hvac-") + DEVICE_CODE;
   String willMessage = String("{\"status\":\"offline\",\"deviceType\":\"hybrid\",\"deviceCode\":\"HVAC-01\",\"token\":\"")
-    + DEVICE_AUTH_TOKEN + "\"}";
+    + deviceToken + "\"}";
   while (!mqtt.connected()) {
     String status = statusTopic();
     if (mqtt.connect(cid.c_str(), MQTT_USER, MQTT_PASS, status.c_str(), 1, false, willMessage.c_str())) {
@@ -182,7 +181,7 @@ void connectMQTT() {
       statusDoc["status"] = "online";
       statusDoc["deviceType"] = "hybrid";
       statusDoc["deviceCode"] = DEVICE_CODE;
-      statusDoc["token"] = DEVICE_AUTH_TOKEN;
+      statusDoc["token"] = deviceToken;
       JsonObject components = statusDoc.createNestedObject("components");
       JsonArray controls = components.createNestedArray("controls");
       JsonObject fanControl = controls.createNestedObject();
@@ -252,7 +251,7 @@ void loop() {
     statusDoc["status"] = "online";
     statusDoc["deviceType"] = "hybrid";
     statusDoc["deviceCode"] = DEVICE_CODE;
-    statusDoc["token"] = DEVICE_AUTH_TOKEN;
+    statusDoc["token"] = deviceToken;
     char statusPayload[192];
     serializeJson(statusDoc, statusPayload, sizeof(statusPayload));
     if (mqtt.publish(statusTopic().c_str(), statusPayload, false)) {
@@ -282,7 +281,7 @@ void loop() {
     // Telemetry: cả sensor data lẫn trạng thái điều khiển
     StaticJsonDocument<384> doc;
     doc["deviceCode"]  = DEVICE_CODE;
-    doc["token"]       = DEVICE_AUTH_TOKEN;
+    doc["token"]       = deviceToken;
     // Timestamp chỉ mang tính tham khảo; backend dùng thời gian nhận dữ liệu phía server.
     unsigned long epochTime = timeClient.getEpochTime();
     if (epochTime < 1000000000UL) {

@@ -19,12 +19,8 @@
 #include <NTPClient.h>
 #include <WiFiUdp.h>
 
-#if __has_include("device_secrets.h")
+// Token danh tính nạp sẵn tại nhà máy cho thiết bị này (file tự sinh, không commit).
 #include "device_secrets.h"
-#endif
-#ifndef DEVICE_AUTH_TOKEN
-#define DEVICE_AUTH_TOKEN "unprovisioned-device-token"
-#endif
 
 // ── WiFi (Wokwi dùng "Wokwi-GUEST" để mô phỏng không cần password) ──
 const char* WIFI_SSID     = "Wokwi-GUEST";
@@ -56,6 +52,9 @@ unsigned long lastPublish = 0;
 unsigned long ntpLastSync = 0;
 bool ntpSynced = false;
 
+// Token danh tính nạp sẵn tại nhà máy: chỉ cần cấp nguồn là chạy.
+String deviceToken = DEVICE_AUTH_TOKEN;
+
 // ── Helpers ──
 String telemetryTopic() {
   return String(TOPIC_ROOT) + "/devices/" + DEVICE_CODE + "/telemetry";
@@ -85,7 +84,7 @@ void connectMQTT() {
       Serial.println(" connected");
       // Publish trạng thái online
       String statusPayload = String("{\"status\":\"online\",\"deviceType\":\"sensor_node\",\"deviceCode\":\"MULTI-01\",\"token\":\"")
-        + DEVICE_AUTH_TOKEN + "\"}";
+        + deviceToken + "\"}";
       if (!mqttClient.publish(statusTopic().c_str(), statusPayload.c_str(), false)) {
         Serial.printf("[MQTT] Status publish failed, state=%d\n", mqttClient.state());
       }
@@ -108,7 +107,7 @@ void publishTelemetry() {
 
   StaticJsonDocument<384> doc;
   doc["deviceCode"] = DEVICE_CODE;
-  doc["token"] = DEVICE_AUTH_TOKEN;
+  doc["token"] = deviceToken;
   // Lấy UTC timestamp từ NTP (đã cộng offset UTC+7, nên trừ đi để được UTC)
   unsigned long epochTime = timeClient.getEpochTime();
   if (epochTime < 1000000000UL) {

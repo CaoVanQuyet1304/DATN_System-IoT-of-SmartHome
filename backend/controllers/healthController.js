@@ -1,12 +1,13 @@
 const asyncHandler = require("../utils/asyncHandler");
 const { Device, Alert } = require("../models");
-const { publishDeviceCommand } = require("../services/mqttService");
+const { publishDeviceCommand, isMqttConnected } = require("../services/mqttService");
 
 const getHealth = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: "Máy chủ hoạt động bình thường",
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
+    data: { mqttConnected: isMqttConnected() }
   });
 });
 

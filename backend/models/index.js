@@ -6,12 +6,14 @@ const defineUser = require("./user");
 const defineRule = require("./rule");
 const defineSchedule = require("./schedule");
 const defineSetting = require("./setting");
+const defineAlertThreshold = require("./alertThreshold");
 const defineDeviceCommand = require("./deviceCommand");
 const defineEmailJob = require("./emailJob");
 const defineAuditLog = require("./auditLog");
 const defineUserDevicePermission = require("./userDevicePermission");
 const defineDeviceGroup = require("./deviceGroup");
 const defineDeviceGroupMember = require("./deviceGroupMember");
+const defineRevokedDevice = require("./revokedDevice");
 
 const Device = defineDevice(sequelize);
 const SensorData = defineSensorData(sequelize);
@@ -20,12 +22,14 @@ const User = defineUser(sequelize);
 const Rule = defineRule(sequelize);
 const Schedule = defineSchedule(sequelize);
 const Setting = defineSetting(sequelize);
+const AlertThreshold = defineAlertThreshold(sequelize);
 const DeviceCommand = defineDeviceCommand(sequelize);
 const EmailJob = defineEmailJob(sequelize);
 const AuditLog = defineAuditLog(sequelize);
 const UserDevicePermission = defineUserDevicePermission(sequelize);
 const DeviceGroup = defineDeviceGroup(sequelize);
 const DeviceGroupMember = defineDeviceGroupMember(sequelize);
+const RevokedDevice = defineRevokedDevice(sequelize);
 
 // Relationships
 Device.hasMany(SensorData, { foreignKey: "deviceId", as: "sensorData" });
@@ -44,6 +48,8 @@ Schedule.belongsTo(Device, { foreignKey: "actionDeviceId", as: "device" });
 
 Device.hasMany(Setting, { foreignKey: "deviceId", as: "settings" });
 Setting.belongsTo(Device, { foreignKey: "deviceId", as: "device" });
+Device.hasMany(AlertThreshold, { foreignKey: "deviceId", as: "alertThresholds" });
+AlertThreshold.belongsTo(Device, { foreignKey: "deviceId", as: "device" });
 
 Device.hasMany(DeviceCommand, { foreignKey: "deviceId", as: "commands" });
 DeviceCommand.belongsTo(Device, { foreignKey: "deviceId", as: "device" });
@@ -84,10 +90,12 @@ module.exports = {
   Rule,
   Schedule,
   Setting,
+  AlertThreshold,
   DeviceCommand,
   EmailJob,
   AuditLog,
   UserDevicePermission,
   DeviceGroup,
-  DeviceGroupMember
+  DeviceGroupMember,
+  RevokedDevice
 };

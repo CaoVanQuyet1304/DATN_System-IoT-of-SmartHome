@@ -1,27 +1,23 @@
-let deviceTokens = {};
+const { deriveDeviceToken } = require("./deviceEnrollment");
+
+let overrides = {};
 
 try {
-  deviceTokens = JSON.parse(process.env.SIMULATOR_DEVICE_TOKENS || "{}");
+  overrides = JSON.parse(process.env.SIMULATOR_DEVICE_TOKENS || "{}");
 } catch (error) {
   throw new Error("SIMULATOR_DEVICE_TOKENS phải là một JSON object hợp lệ.");
 }
 
+// Token danh tính của thiết bị giả lập.
+// Mặc định dẫn xuất từ khoá "nhà máy" nên luôn trùng với token mà backend
+// lưu trong DB và token nạp sẵn trong firmware — không cần cấu hình thủ công.
+// Có thể ghi đè từng thiết bị qua SIMULATOR_DEVICE_TOKENS khi cần.
 function getDeviceToken(deviceCode) {
-  const token = deviceTokens[deviceCode];
-  return typeof token === "string" ? token : "";
-}
-
-function assertDeviceTokens(deviceCodes) {
-  const invalidCodes = deviceCodes.filter((deviceCode) => !/^[a-f\d]{64}$/i.test(getDeviceToken(deviceCode)));
-  if (invalidCodes.length) {
-    console.error(
-      `[SIM] Thiếu token 256-bit hợp lệ cho: ${invalidCodes.join(", ")}. ` +
-      "Cấp token trước bằng npm run device:token -- <DEVICE_CODE ...>, " +
-      "sau đó cấu hình SIMULATOR_DEVICE_TOKENS trong .env."
-    );
-    return false;
+  const override = overrides[deviceCode];
+  if (typeof override === "string" && override.length > 0) {
+    return override;
   }
-  return true;
+  return deriveDeviceToken(deviceCode);
 }
 
-module.exports = { assertDeviceTokens, getDeviceToken };
+module.exports = { getDeviceToken };

@@ -329,6 +329,20 @@ CREATE TABLE IF NOT EXISTS device_group_members (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================
+-- 13b. Bảng RevokedDevices - Thiết bị đã bị xóa khỏi hệ thống
+-- Dùng để chặn cơ chế zero-touch enrollment tự thêm lại thiết bị đã bị xóa.
+-- ============================================
+CREATE TABLE IF NOT EXISTS revoked_devices (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  device_code VARCHAR(50) NOT NULL,
+  device_name VARCHAR(100) DEFAULT NULL,
+  revoked_by INT DEFAULT NULL COMMENT 'ID người dùng đã xóa thiết bị',
+  reason VARCHAR(255) DEFAULT NULL,
+  revoked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_revoked_device_code (device_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================
 -- 14. Bảng CommandTemplates - Mẫu lệnh điều khiển
 -- ============================================
 CREATE TABLE IF NOT EXISTS command_templates (
@@ -450,6 +464,16 @@ DELIMITER ;
 --    ALTER TABLE devices ADD COLUMN auth_token VARCHAR(64) DEFAULT NULL
 --      COMMENT 'Token bắt buộc để xác thực thiết bị gửi MQTT';
 --    CREATE INDEX idx_status_expires ON device_commands (status, expires_at);
+--    CREATE TABLE IF NOT EXISTS revoked_devices (
+--      id INT AUTO_INCREMENT PRIMARY KEY,
+--      device_code VARCHAR(50) NOT NULL,
+--      device_name VARCHAR(100) DEFAULT NULL,
+--      revoked_by INT DEFAULT NULL,
+--      reason VARCHAR(255) DEFAULT NULL,
+--      revoked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+--      UNIQUE KEY uq_revoked_device_code (device_code)
+--    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+--    (Lưu ý: sequelize.sync() khi khởi động server cũng tự tạo bảng revoked_devices nếu chưa có.)
 --
 -- 4. Kiểm tra tables đã tạo:
 --    USE system_monitoring;

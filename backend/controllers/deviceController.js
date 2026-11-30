@@ -1,7 +1,8 @@
-const { Device, SensorData, AuditLog, DeviceGroup, DeviceGroupMember, sequelize } = require("../models");
+const { Device, SensorData, AuditLog, DeviceGroup, DeviceGroupMember, RevokedDevice, sequelize } = require("../models");
 const { Op } = require("sequelize");
 const asyncHandler = require("../utils/asyncHandler");
 const { mergeDeviceComponents } = require("../utils/deviceComponents");
+const { deriveDeviceToken } = require("../utils/deviceEnrollment");
 const { publishDeviceCommand } = require("../services/mqttService");
 
 function pickDevicePayload(payload = {}) {
@@ -124,6 +125,10 @@ const createDevice = asyncHandler(async (req, res) => {
     console.log('[DeviceController] Create request body:', JSON.stringify(req.body, null, 2));
     const payload = pickDevicePayload(req.body);
     console.log('[DeviceController] Payload after pick:', JSON.stringify(payload, null, 2));
+
+    // Gán token danh tính dẫn xuất từ khoá nhà máy — khớp với token nạp sẵn trong firmware,
+    // nên thiết bị gửi dữ liệu được ngay mà không cần nạp token thủ công.
+    payload.authToken = deriveDeviceToken(payload.deviceCode);
     const groupIds = Array.isArray(req.body.groupIds)
       ? [...new Set(req.body.groupIds.map(Number).filter(id => Number.isInteger(id) && id > 0))]
       : [];
@@ -144,6 +149,11 @@ const createDevice = asyncHandler(async (req, res) => {
       return createdDevice;
     });
 
+    // Admin chủ động thêm lại thiết bị: gỡ khỏi danh sách đã xóa để cho phép hoạt động trở lại.
+    if (RevokedDevice) {
+      await RevokedDevice.destroy({ where: { deviceCode: device.deviceCode } });
+    }
+
     // Audit log
     if (AuditLog && req.user) {
       try {
@@ -161,6 +171,7 @@ const createDevice = asyncHandler(async (req, res) => {
       }
     }
 
+    // Token đã được sinh và lưu trong DB; không trả về cho client.
     res.status(201).json({ success: true, data: device });
   } catch (error) {
     console.error('[DeviceController] Create device error:', error.name, error.message);
@@ -254,7 +265,18 @@ const deleteDevice = asyncHandler(async (req, res) => {
   }
   const deviceInfo = { deviceCode: device.deviceCode, name: device.name };
   await device.destroy();
-  
+
+  // Ghi nhớ thiết bị đã bị xóa để cơ chế zero-touch enrollment không tự thêm lại.
+  if (RevokedDevice) {
+    await RevokedDevice.upsert({
+      deviceCode: deviceInfo.deviceCode,
+      deviceName: deviceInfo.name,
+      revokedBy: req.user ? req.user.id : null,
+      reason: "device_deleted",
+      revokedAt: new Date()
+    });
+  }
+
   // Audit log
   if (AuditLog && req.user) {
     try {
