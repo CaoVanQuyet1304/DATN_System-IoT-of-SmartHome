@@ -7,7 +7,7 @@ const { Op } = require("sequelize");
  */
 const RETENTION = {
   // Keep sensor data for 30 days, then delete
-  sensorDataDays: Number(process.env.RETENTION_SENSOR_DATA_DAYS || 30),
+  sensorDataDays: env.retention.sensorDataDays,
   // Keep alerts for 90 days
   alertDays: Number(process.env.RETENTION_ALERT_DAYS || 90),
   // Keep audit logs for 180 days
@@ -19,7 +19,7 @@ const RETENTION = {
  */
 async function cleanOldSensorData() {
   try {
-    const cutoffDate = new Date(Date.now() - RETENTION.sensorDataDays * 24 * 60 * 60 * 1000);
+    const cutoffDate = new Date(Date.now() - env.retention.sensorDataDays * 24 * 60 * 60 * 1000);
     
     const deleted = await SensorData.destroy({
       where: {
@@ -93,6 +93,7 @@ async function cleanOldAuditLogs() {
     return deleted;
   } catch (error) {
     console.error("[DataRetention] Lỗi xóa audit logs cũ:", error.message);
+    throw error;
   }
 }
 

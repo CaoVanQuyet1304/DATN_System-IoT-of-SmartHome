@@ -1,4 +1,4 @@
-const { Setting } = require("../models");
+const { Setting, AlertThreshold } = require("../models");
 
 // Cache đơn giản để tránh gọi DB nhiều lần trong chu kỳ telemetry dày (~5s)
 const _settingsCache = new Map();
@@ -51,6 +51,12 @@ const DEFAULT_ALERT_RULES = [
     alertType: "smoke"
   }
 ];
+
+const DEFAULT_ALERT_OPTIONS = {
+  globalMute: false,
+  triggerDelay: 500,
+  logicEngine: "or"
+};
 
 function toNumber(value, fallback = null) {
   const parsed = Number(value);
@@ -211,29 +217,51 @@ async function getEffectiveSettings(deviceId = null) {
   const cached = _cacheGet(cacheKey);
   if (cached) return cached;
 
-  const [globalMap, deviceMap] = await Promise.all([
+  const [globalMap, deviceMap, thresholdRows] = await Promise.all([
     getSettingsMap(null),
-    deviceId !== null ? getSettingsMap(deviceId) : Promise.resolve({})
+    deviceId !== null ? getSettingsMap(deviceId) : Promise.resolve({}),
+    deviceId !== null && AlertThreshold
+      ? AlertThreshold.findAll({ where: { deviceId, isActive: true } })
+      : Promise.resolve([])
   ]);
 
   const hasDeviceTelegramKey = Object.prototype.hasOwnProperty.call(deviceMap, "telegramEnabled");
   const hasDeviceCommandTimeoutKey = Object.prototype.hasOwnProperty.call(deviceMap, "commandTimeoutSeconds");
   const hasDeviceAlertRulesKey = Object.prototype.hasOwnProperty.call(deviceMap, "alertRules");
+  const hasDeviceAlertOptionsKey = Object.prototype.hasOwnProperty.call(deviceMap, "alertOptions");
+  const hasDeviceThresholds = thresholdRows.length > 0;
 
   const globalSerialized = serializeSettingFromMap(globalMap);
   const deviceSerialized = serializeSettingFromMap(deviceMap);
 
-  const effectiveAlertRules = hasDeviceAlertRulesKey
-    ? getRulesFromSetting(deviceMap)
-    : getRulesFromSetting(globalMap);
+  const deviceThresholdRules = thresholdRows
+    .filter((row) => row.conditionOp === ">=" && row.severity === "warning" ||
+      [">", ">="].includes(row.conditionOp) && row.severity === "critical")
+    .map((row) => ({
+    sensorType: row.dataType,
+    operator: row.conditionOp,
+    threshold: toNumber(row.thresholdValue),
+    severity: row.severity,
+    cooldownSeconds: toNumber(globalMap.alertCooldownSeconds, 120) ?? 120,
+    alertType: row.dataType
+    }));
+  const effectiveAlertRules = hasDeviceThresholds
+    ? deviceThresholdRules
+    : hasDeviceAlertRulesKey
+      ? getRulesFromSetting(deviceMap)
+      : getRulesFromSetting(globalMap);
 
   const result = {
-    scope: hasDeviceTelegramKey || hasDeviceCommandTimeoutKey || hasDeviceAlertRulesKey ? "device" : "global",
+    scope: hasDeviceTelegramKey || hasDeviceCommandTimeoutKey || hasDeviceAlertRulesKey || hasDeviceAlertOptionsKey || hasDeviceThresholds ? "device" : "global",
     global: globalSerialized,
-    device: hasDeviceTelegramKey || hasDeviceCommandTimeoutKey || hasDeviceAlertRulesKey ? deviceSerialized : null,
+    device: hasDeviceTelegramKey || hasDeviceCommandTimeoutKey || hasDeviceAlertRulesKey || hasDeviceAlertOptionsKey || hasDeviceThresholds ? deviceSerialized : null,
     effective: {
       telegramEnabled: hasDeviceTelegramKey ? deviceMap.telegramEnabled : globalMap.telegramEnabled ?? true,
       commandTimeoutSeconds: hasDeviceCommandTimeoutKey ? deviceMap.commandTimeoutSeconds : globalMap.commandTimeoutSeconds ?? 15,
+      alertOptions: {
+        ...DEFAULT_ALERT_OPTIONS,
+        ...(hasDeviceAlertOptionsKey ? deviceMap.alertOptions : globalMap.alertOptions || {})
+      },
       alertRules: effectiveAlertRules && effectiveAlertRules.length > 0 ? effectiveAlertRules : DEFAULT_ALERT_RULES
     }
   };

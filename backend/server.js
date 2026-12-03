@@ -9,6 +9,7 @@ const { setSocketServer } = require("./services/socketService");
 const { initializeAutomation } = require("./services/automationService");
 const { startEmailQueueWorker } = require("./services/emailQueueService");
 const { startRetentionPolicyWorker } = require("./services/retentionPolicyService");
+const { applySystemSettings } = require("./services/systemSettingsService");
 
 async function bootstrap() {
   try {
@@ -16,6 +17,7 @@ async function bootstrap() {
     // sync() để đồng bộ model với database
     await sequelize.sync();
     console.log("[Database] ✅ Kết nối và đồng bộ cơ sở dữ liệu thành công");
+    await applySystemSettings();
     // }
     console.log("[Database] ⚠️  Admin user check disabled temporarily");
 

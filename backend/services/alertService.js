@@ -11,6 +11,8 @@ const {
   formatAlertSubject
 } = require("./alertNotificationFormatter");
 
+const pendingAlertSince = new Map();
+
 function toNumber(value) {
   return Number(value);
 }
@@ -78,20 +80,66 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
 
   // Reverse map: normalizedKey → rawKey dùng trong telemetry payload gốc
   const REVERSE_KEY_MAP = { light: "lux" };
+  let matchingRules = rules.filter((rule) => {
+    const rawKey = REVERSE_KEY_MAP[rule.sensorType] || rule.sensorType;
+    const numericValue = toNumber(telemetryPayload[rule.sensorType] ?? telemetryPayload[rawKey]);
+    return Number.isFinite(numericValue) &&
+      compareValues(numericValue, Number(rule.threshold), rule.operator);
+  });
+  const alertOptions = settings.effective.alertOptions || {};
+  const configuredSensors = [...new Set(rules.map((rule) => rule.sensorType))];
+  const availableSensors = configuredSensors.filter((sensorType) => {
+    const rawKey = REVERSE_KEY_MAP[sensorType] || sensorType;
+    return Number.isFinite(toNumber(telemetryPayload[sensorType] ?? telemetryPayload[rawKey]));
+  });
+  const currentlyMatchingSensors = new Set(matchingRules.map((rule) => rule.sensorType));
+  const logicFailed = alertOptions.logicEngine === "and" &&
+    availableSensors.length > 0 &&
+    !availableSensors.every((sensorType) => currentlyMatchingSensors.has(sensorType));
+  if (alertOptions.logicEngine === "and" && configuredSensors.length > 0) {
+    if (!availableSensors.length || logicFailed) {
+      matchingRules = [];
+    }
+  }
 
-  for (const rule of rules) {
+  for (const sensorType of availableSensors) {
+    const pendingKey = `${device.id}:${sensorType}`;
+    if (logicFailed || !currentlyMatchingSensors.has(sensorType)) {
+      pendingAlertSince.delete(pendingKey);
+    } else if (!pendingAlertSince.has(pendingKey)) {
+      pendingAlertSince.set(pendingKey, Date.now());
+    }
+  }
+
+  for (const rule of matchingRules) {
+    if (getSeverityWeight(rule.severity) > getSeverityWeight(highestSeverity)) {
+      highestSeverity = rule.severity;
+    }
+  }
+
+  const delayMs = Number(alertOptions.triggerDelay) || 0;
+  const now = Date.now();
+  matchingRules = matchingRules.filter((rule) => {
+    const since = pendingAlertSince.get(`${device.id}:${rule.sensorType}`);
+    return since !== undefined && now - since >= delayMs;
+  });
+
+  const highestSeverityBySensor = new Map();
+  for (const rule of matchingRules) {
+    const weight = getSeverityWeight(rule.severity);
+    if (weight > (highestSeverityBySensor.get(rule.sensorType) || 0)) {
+      highestSeverityBySensor.set(rule.sensorType, weight);
+    }
+  }
+
+  for (const rule of matchingRules) {
+    if (getSeverityWeight(rule.severity) < highestSeverityBySensor.get(rule.sensorType)) {
+      continue;
+    }
     // Thử key chuẩn trước, nếu không có thì thử key thô từ payload gốc
     const rawKey = REVERSE_KEY_MAP[rule.sensorType] || rule.sensorType;
     const rawValue = telemetryPayload[rule.sensorType] ?? telemetryPayload[rawKey];
     const numericValue = toNumber(rawValue);
-
-    if (!Number.isFinite(numericValue)) {
-      continue;
-    }
-
-    if (!compareValues(numericValue, Number(rule.threshold), rule.operator)) {
-      continue;
-    }
 
     if (getSeverityWeight(rule.severity) > getSeverityWeight(highestSeverity)) {
       highestSeverity = rule.severity;
@@ -129,6 +177,7 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
       triggeredAt: receivedAt
     };
 
+    const channelOptions = alertOptions.channels?.[rule.sensorType] || {};
     const alert = await Alert.create({
       deviceId: device.id,
       alertType: rule.sensorType,
@@ -145,7 +194,8 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
     });
 
     let telegramSent = false;
-    if (settings.effective.telegramEnabled) {
+    const shouldNotify = !alertOptions.globalMute || rule.severity === "critical";
+    if (settings.effective.telegramEnabled && channelOptions.telegram !== false && shouldNotify) {
       telegramSent = await sendAlertNotification({
         ...alertPayload,
         message: alert.message
@@ -157,7 +207,7 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
     }
 
     // Enqueue email (queue + retry/backoff in emailQueueService)
-    if (env.email?.to && env.email?.from) {
+    if (shouldNotify && channelOptions.email !== false && env.email?.to && env.email?.from) {
       await enqueueEmailJobForAlert(alert, {
         toEmail: env.email.to,
         subject: formatAlertSubject(alertPayload),

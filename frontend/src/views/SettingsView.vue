@@ -34,7 +34,7 @@
             <i class="bi bi-hdd"></i>
           </div>
           <div class="stat-info">
-            <span class="stat-value">{{ systemForm.storageUsage || '84%' }}</span>
+            <span class="stat-value">{{ systemForm.storageUsage || 'Chưa có dữ liệu' }}</span>
             <span class="stat-label">Dung lượng sử dụng</span>
           </div>
         </div>
@@ -154,14 +154,6 @@
                       <input type="tel" v-model="profileForm.phone" placeholder="Nhập số điện thoại" maxlength="20" :aria-invalid="Boolean(profileErrors.phone)" @input="clearProfileError('phone')">
                     </div>
                     <small v-if="profileErrors.phone" class="profile-field-error">{{ profileErrors.phone }}</small>
-                  </div>
-                  <div class="form-group floating">
-                    <label>Phòng ban</label>
-                    <div class="input-wrapper">
-                      <i class="bi bi-building"></i>
-                      <input type="text" v-model="profileForm.department" placeholder="VD: Kỹ thuật" maxlength="100" :aria-invalid="Boolean(profileErrors.department)" @input="clearProfileError('department')">
-                    </div>
-                    <small v-if="profileErrors.department" class="profile-field-error">{{ profileErrors.department }}</small>
                   </div>
                   <div class="form-group floating profile-avatar-field">
                     <label>Đường dẫn ảnh đại diện (không bắt buộc)</label>
@@ -412,7 +404,11 @@
                         <label>Password</label>
                         <div class="input-wrapper">
                           <i class="bi bi-key"></i>
-                          <input type="password" v-model="systemForm.mqttPassword">
+                          <input
+                            type="password"
+                            v-model="systemForm.mqttPassword"
+                            :placeholder="mqttPasswordConfigured ? 'Đã cấu hình (để trống để giữ nguyên)' : 'Nhập mật khẩu MQTT'"
+                          >
                         </div>
                       </div>
                     </div>
@@ -450,10 +446,10 @@
                   <div class="card-body">
                     <div class="form-row">
                       <div class="form-group floating">
-                        <label>WebSocket Port</label>
+                        <label>Cổng ứng dụng & WebSocket (cần khởi động lại)</label>
                         <div class="input-wrapper">
                           <i class="bi bi-ethernet"></i>
-                          <input type="number" v-model="systemForm.wsPort" placeholder="3001">
+                          <input type="number" v-model.number="systemForm.wsPort" placeholder="4001" min="1" max="65535">
                         </div>
                       </div>
                       <div class="form-group floating">
@@ -467,10 +463,10 @@
                     <div class="toggle-modern">
                       <div class="toggle-info">
                         <div class="toggle-title">Bật SSL/TLS</div>
-                        <div class="toggle-desc">Mã hóa kết nối WebSocket</div>
+                        <div class="toggle-desc">TLS cần được cấu hình tại reverse proxy; ứng dụng hiện không tạo HTTPS listener trực tiếp.</div>
                       </div>
                       <label class="switch-modern">
-                        <input type="checkbox" v-model="systemForm.wsSSL">
+                        <input type="checkbox" v-model="systemForm.wsSSL" disabled>
                         <span class="slider-modern"></span>
                       </label>
                     </div>
@@ -513,16 +509,17 @@
                         <input type="text" v-model="systemForm.backupPath" placeholder="/backups">
                       </div>
                     </div>
+                    <p class="profile-loading">Lịch backup được lưu làm cấu hình; dịch vụ tạo file backup chưa được triển khai.</p>
                     <div class="storage-widget">
                       <div class="storage-header">
                         <span><i class="bi bi-pie-chart"></i> Dung lượng sử dụng</span>
-                        <span class="storage-value">{{ systemForm.storageUsage || '84%' }}</span>
+                        <span class="storage-value">{{ systemForm.storageUsage || 'Chưa có dữ liệu' }}</span>
                       </div>
                       <div class="storage-bar">
-                        <div class="storage-fill" :style="{ width: systemForm.storageUsage || '84%', background: getStorageColor() }"></div>
+                        <div class="storage-fill" :style="{ width: systemForm.storageUsage || '0%', background: getStorageColor() }"></div>
                       </div>
                       <div class="storage-actions">
-                        <button class="btn-text" @click="runBackup">
+                        <button class="btn-text" @click="runBackup" disabled title="Backend chưa có dịch vụ sao lưu">
                           <i class="bi bi-cloud-arrow-up"></i> Sao lưu ngay
                         </button>
                         <button class="btn-text" @click="cleanupStorage">
@@ -535,6 +532,8 @@
               </div>
             </div>
             
+            <p class="profile-loading">Thay đổi MQTT, cổng ứng dụng, thời gian lưu trữ và heartbeat được áp dụng sau khi khởi động lại backend. TLS phải được cấu hình tại reverse proxy.</p>
+
             <!-- System Save Button -->
             <div class="panel-footer">
               <button class="btn btn-primary" @click="saveSystem" :disabled="saving">
@@ -762,15 +761,15 @@
             <div class="thresholds-toolbar">
               <div class="toolbar-left">
                 <div class="asset-selector">
-                  <label>Nhóm thiết bị:</label>
-                  <select v-model="selectedAsset" class="form-select">
-                    <option v-for="asset in assetGroups" :key="asset.id" :value="asset.id">
-                      {{ asset.name }} {{ asset.isActive ? '(Đang hoạt động)' : '' }}
+                  <label>Thiết bị:</label>
+                  <select v-model="selectedAsset" class="form-select" :disabled="!devices.length || thresholdLoading">
+                    <option v-for="device in devices" :key="device.id" :value="device.id">
+                      {{ device.name }} ({{ device.deviceCode }})
                     </option>
                   </select>
                 </div>
-                <button class="btn btn-secondary btn-sm" @click="copyToAllGroups" title="Sao chép cấu hình sang tất cả nhóm">
-                  <i class="bi bi-copy"></i> Áp dụng cho tất cả
+                <button class="btn btn-secondary btn-sm" @click="copyToAllGroups" :disabled="!devices.length || thresholdSaving" title="Áp dụng ngưỡng hiện tại cho tất cả thiết bị">
+                  <i class="bi bi-copy"></i> Áp dụng cho tất cả thiết bị
                 </button>
               </div>
               <div class="toolbar-right">
@@ -822,7 +821,7 @@
                     <i class="bi bi-cpu"></i>
                     <div>
                       <span class="label-text">Logic Engine</span>
-                      <span class="label-desc">{{ logicEngine === 'or' ? 'OR - Kích hoạt khi bất kỳ cảm biến vượt ngưỡng' : 'AND - Kích hoạt khi tất cả cảm biến vượt ngưỡng' }}</span>
+                      <span class="label-desc">{{ logicEngine === 'or' ? 'OR - Kích hoạt khi bất kỳ cảm biến trong bản tin vượt ngưỡng' : 'AND - Kích hoạt khi tất cả cảm biến có trong cùng bản tin vượt ngưỡng' }}</span>
                     </div>
                   </div>
                   <div class="logic-toggle">
@@ -834,8 +833,11 @@
             </div>
 
             <!-- Sensor Thresholds Grid -->
-            <div class="thresholds-grid">
-              <div v-for="sensor in sensorConfigs" :key="sensor.type" class="threshold-card">
+            <p v-if="!devices.length" class="profile-loading">Chưa có thiết bị để cấu hình ngưỡng.</p>
+            <p v-else-if="thresholdLoading" class="profile-loading">Đang tải ngưỡng thiết bị...</p>
+            <p v-else-if="!sensorConfigs.some(sensor => sensor.available)" class="profile-loading">Thiết bị chưa khai báo cảm biến nào có thể cấu hình ngưỡng.</p>
+            <div v-else class="thresholds-grid">
+              <div v-for="sensor in sensorConfigs.filter(item => item.available)" :key="sensor.type" class="threshold-card">
                 <div class="threshold-header">
                   <div class="sensor-title">
                     <div class="sensor-icon" :class="sensor.iconClass">
@@ -843,7 +845,7 @@
                     </div>
                     <div class="sensor-info">
                       <span class="sensor-name">{{ sensor.name }}</span>
-                      <span class="sensor-unit">{{ sensor.description }}</span>
+                      <span class="sensor-unit">{{ sensor.description }} · {{ sensor.unit || 'Chưa khai báo đơn vị' }}</span>
                     </div>
                   </div>
                   <div class="sensor-actions">
@@ -856,83 +858,46 @@
                   </div>
                 </div>
 
-                <!-- Visual Gauge -->
                 <div class="threshold-gauge">
-                  <div class="gauge-bar">
-                    <div class="gauge-segment critical-low" :style="{ width: getCriticalLowWidth(sensor) }"></div>
-                    <div class="gauge-segment warning-low" :style="{ width: getWarningLowWidth(sensor) }"></div>
-                    <div class="gauge-segment normal" :style="{ width: getNormalWidth(sensor) }"></div>
-                    <div class="gauge-segment warning-high" :style="{ width: getWarningHighWidth(sensor) }"></div>
-                    <div class="gauge-segment critical-high" :style="{ width: getCriticalHighWidth(sensor) }"></div>
-                  </div>
-                  <div class="gauge-labels">
-                    <span class="label-critical">Nguy hiểm</span>
-                    <span class="label-warning">Cảnh báo</span>
+                  <div class="gauge-labels threshold-order-labels">
                     <span class="label-normal">Bình thường</span>
                     <span class="label-warning">Cảnh báo</span>
                     <span class="label-critical">Nguy hiểm</span>
                   </div>
                 </div>
 
-                <!-- Input Fields -->
                 <div class="threshold-inputs">
-                  <div class="input-group critical-group">
-                    <label class="input-label">
-                      <i class="bi bi-exclamation-octagon-fill"></i>
-                      Nguy hiểm
-                    </label>
-                    <div class="range-inputs">
-                      <div class="input-wrap">
-                        <input 
-                          type="number" 
-                          v-model.number="sensor.criticalMin" 
-                          class="threshold-input critical"
-                          :class="{ invalid: !validateThreshold(sensor).criticalValid }"
-                          @blur="fixThresholdOrder(sensor)"
-                        >
-                        <span class="input-hint">Min</span>
-                      </div>
-                      <span class="separator">-</span>
-                      <div class="input-wrap">
-                        <input 
-                          type="number" 
-                          v-model.number="sensor.criticalMax" 
-                          class="threshold-input critical"
-                          :class="{ invalid: !validateThreshold(sensor).criticalValid }"
-                          @blur="fixThresholdOrder(sensor)"
-                        >
-                        <span class="input-hint">Max</span>
-                      </div>
-                    </div>
-                  </div>
-
                   <div class="input-group warning-group">
                     <label class="input-label">
                       <i class="bi bi-exclamation-triangle-fill"></i>
-                      Cảnh báo
+                      Bắt đầu cảnh báo
                     </label>
-                    <div class="range-inputs">
-                      <div class="input-wrap">
-                        <input 
-                          type="number" 
-                          v-model.number="sensor.warningMin" 
-                          class="threshold-input warning"
-                          :class="{ invalid: !validateThreshold(sensor).warningValid }"
-                          @blur="fixThresholdOrder(sensor)"
-                        >
-                        <span class="input-hint">Min</span>
-                      </div>
-                      <span class="separator">-</span>
-                      <div class="input-wrap">
-                        <input 
-                          type="number" 
-                          v-model.number="sensor.warningMax" 
-                          class="threshold-input warning"
-                          :class="{ invalid: !validateThreshold(sensor).warningValid }"
-                          @blur="fixThresholdOrder(sensor)"
-                        >
-                        <span class="input-hint">Max</span>
-                      </div>
+                    <div class="input-wrap">
+                      <input
+                        type="number"
+                        v-model.number="sensor.warningThreshold"
+                        :disabled="!sensor.unit"
+                        class="threshold-input warning"
+                        :class="{ invalid: !validateThreshold(sensor).valid }"
+                      >
+                      <span class="input-hint">≥ {{ sensor.warningThreshold }} {{ sensor.unit || '(chưa rõ đơn vị)' }}: cảnh báo</span>
+                    </div>
+                  </div>
+
+                  <div class="input-group critical-group">
+                    <label class="input-label">
+                      <i class="bi bi-exclamation-octagon-fill"></i>
+                      Ngưỡng nguy hiểm
+                    </label>
+                    <div class="input-wrap">
+                      <input
+                        type="number"
+                        v-model.number="sensor.criticalThreshold"
+                        :disabled="!sensor.unit"
+                        class="threshold-input critical"
+                        :class="{ invalid: !validateThreshold(sensor).valid }"
+                      >
+                      <span class="input-hint">&gt; {{ sensor.criticalThreshold }} {{ sensor.unit || '(chưa rõ đơn vị)' }}: nguy hiểm</span>
                     </div>
                   </div>
                 </div>
@@ -943,7 +908,7 @@
                   <div class="channel-buttons">
                     <button 
                       class="channel-btn" 
-                      :class="{ active: sensor.notifyEmail, disabled: globalMute }"
+                      :class="{ active: sensor.notifyEmail }"
                       @click="toggleNotify(sensor, 'notifyEmail')"
                       title="Email"
                     >
@@ -952,30 +917,12 @@
                     </button>
                     <button 
                       class="channel-btn" 
-                      :class="{ active: sensor.notifySMS, disabled: globalMute }"
-                      @click="toggleNotify(sensor, 'notifySMS')"
-                      title="SMS"
-                    >
-                      <i class="bi bi-chat-square-text-fill"></i>
-                      <span>SMS</span>
-                    </button>
-                    <button 
-                      class="channel-btn" 
-                      :class="{ active: sensor.notifyTelegram, disabled: globalMute }"
+                      :class="{ active: sensor.notifyTelegram }"
                       @click="toggleNotify(sensor, 'notifyTelegram')"
                       title="Telegram"
                     >
                       <i class="bi bi-telegram"></i>
                       <span>Telegram</span>
-                    </button>
-                    <button 
-                      class="channel-btn push"
-                      :class="{ active: sensor.notifyPush, disabled: globalMute }"
-                      @click="toggleNotify(sensor, 'notifyPush')"
-                      title="Push Notification"
-                    >
-                      <i class="bi bi-bell-fill"></i>
-                      <span>Push</span>
                     </button>
                   </div>
                 </div>
@@ -1003,7 +950,7 @@
 
             <!-- Thresholds Save Button -->
             <div class="panel-footer">
-              <button class="btn btn-primary" @click="saveThresholds" :disabled="saving">
+              <button class="btn btn-primary" @click="saveThresholds" :disabled="saving || !selectedAsset || thresholdLoading || !sensorConfigs.some(sensor => sensor.available) || sensorConfigs.some(sensor => sensor.available && !sensor.unit)">
                 <i class="bi bi-save"></i>
                 {{ saving ? 'Đang lưu...' : 'Lưu ngưỡng cảnh báo' }}
               </button>
@@ -1021,7 +968,7 @@
                     <label>Nhập giá trị cảm biến để kiểm tra:</label>
                     <div class="test-input-wrap">
                       <input type="number" v-model.number="testModal.value" class="test-input" placeholder="Nhập giá trị...">
-                      <span class="test-unit">{{ testModal.sensor?.description?.match(/\(([^)]+)\)/)?.[1] || '' }}</span>
+                      <span class="test-unit">{{ testModal.sensor?.unit || '' }}</span>
                     </div>
                   </div>
                   <div v-if="testModal.result" class="test-result" :class="testModal.result.type">
@@ -1048,7 +995,7 @@
 </template>
 
 <script>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import Layout from '../components/Layout/Layout.vue';
 import authStore from '../stores/auth.js';
 import socketStore from '../stores/socket.js';
@@ -1116,7 +1063,6 @@ export default {
       fullName: '',
       email: '',
       phone: '',
-      department: '',
       avatar: ''
     });
     
@@ -1133,17 +1079,18 @@ export default {
       retentionDays: 30,
       backupFrequency: 'daily',
       backupPath: '/backups',
-      storageUsage: '84%',
+      storageUsage: '',
       mqttHost: 'localhost',
       mqttPort: 1883,
       mqttUsername: '',
       mqttPassword: '',
-      mqttTopicPrefix: 'monolith',
-      mqttQoS: '1',
-      wsPort: 3001,
+      mqttTopicPrefix: 'iot-monitor',
+      mqttQoS: 1,
+      wsPort: 4001,
       heartbeatInterval: 30,
       wsSSL: false
     });
+    const mqttPasswordConfigured = ref(false);
     
     const notificationForm = ref({
       alertNew: true,
@@ -1167,7 +1114,7 @@ export default {
     });
 
     const testingTelegram = ref(false);
-    const mqttConnected = computed(() => socketStore.isConnected.value);
+    const mqttConnected = ref(false);
     const telegramConnected = ref(false); // Would be fetched from Telegram bot status API
     const systemStatus = computed(() => socketStore.isConnected.value ? 'Hoạt động' : 'Mất kết nối');
     const lastBackup = computed(() => {
@@ -1211,24 +1158,11 @@ export default {
       { value: 'sun', label: 'CN' }
     ];
     
-    const thresholds = ref({
-      tempLow: 15,
-      tempHigh: 35,
-      tempCritical: 40,
-      humidityLow: 30,
-      humidityHigh: 80,
-      pressureLow: 95,
-      pressureHigh: 110,
-      smokeWarning: 50,
-      smokeCritical: 80,
-      gasWarning: 50,
-      gasCritical: 80,
-      batteryLow: 20,
-      batteryCritical: 10
-    });
-    
     // New Thresholds Design Data
-    const selectedAsset = ref(1);
+    const selectedAsset = ref(null);
+    const thresholdLoading = ref(false);
+    const thresholdSaving = ref(false);
+    let thresholdLoadId = 0;
     const globalMute = ref(false);
     const triggerDelay = ref(500);
     const logicEngine = ref('or');
@@ -1256,78 +1190,92 @@ export default {
     
     // Default configs for reset
     const defaultConfigs = {
-      temperature: { warningMin: 18, warningMax: 45, criticalMin: 0, criticalMax: 65 },
-      pressure: { warningMin: 80, warningMax: 120, criticalMin: 40, criticalMax: 150 },
-      humidity: { warningMin: 30, warningMax: 60, criticalMin: 10, criticalMax: 80 },
-      voltage: { warningMin: 210, warningMax: 240, criticalMin: 190, criticalMax: 260 }
+      temperature: { warningThreshold: 36, criticalThreshold: 40 },
+      pressure: { warningThreshold: 120, criticalThreshold: 150 },
+      humidity: { warningThreshold: 60, criticalThreshold: 80 },
+      voltage: { warningThreshold: 240, criticalThreshold: 260 },
+      smoke: { warningThreshold: 30, criticalThreshold: 60 },
+      gas: { warningThreshold: 100, criticalThreshold: 200 }
     };
-    
-    const assetGroups = ref([
-      { id: 1, name: 'Hệ thống HVAC A', isActive: true },
-      { id: 2, name: 'Tháp làm mát 02', isActive: false },
-      { id: 3, name: 'Trạm điện phụ 14', isActive: false }
-    ]);
     
     const sensorConfigs = ref([
       {
         type: 'temperature',
         name: 'Nhiệt độ',
-        description: 'Nhiệt độ lõi (°C)',
+        description: 'Nhiệt độ lõi',
+        unit: '',
+        available: false,
         icon: 'bi bi-thermometer',
         iconClass: 'icon-temp',
-        warningMin: 18,
-        warningMax: 45,
-        criticalMin: 0,
-        criticalMax: 65,
+        warningThreshold: 36,
+        criticalThreshold: 40,
         notifyEmail: true,
-        notifySMS: true,
-        notifyTelegram: false,
-        notifyPush: true
+        notifyTelegram: false
       },
       {
         type: 'pressure',
         name: 'Áp suất',
-        description: 'Áp suất đường ống (PSI)',
+        description: 'Áp suất đường ống',
+        unit: '',
+        available: false,
         icon: 'bi bi-speedometer2',
         iconClass: 'icon-pressure',
-        warningMin: 80,
-        warningMax: 120,
-        criticalMin: 40,
-        criticalMax: 150,
+        warningThreshold: 120,
+        criticalThreshold: 150,
         notifyEmail: true,
-        notifySMS: false,
-        notifyTelegram: true,
-        notifyPush: false
+        notifyTelegram: true
       },
       {
         type: 'humidity',
         name: 'Độ ẩm',
-        description: 'Độ ẩm không khí (%)',
+        description: 'Độ ẩm không khí',
+        unit: '',
+        available: false,
         icon: 'bi bi-droplet',
         iconClass: 'icon-humidity',
-        warningMin: 30,
-        warningMax: 60,
-        criticalMin: 10,
-        criticalMax: 80,
+        warningThreshold: 60,
+        criticalThreshold: 80,
         notifyEmail: true,
-        notifySMS: false,
-        notifyTelegram: false,
-        notifyPush: true
+        notifyTelegram: false
       },
       {
         type: 'voltage',
         name: 'Điện áp',
-        description: 'Nguồn phụ trợ (V)',
+        description: 'Nguồn phụ trợ',
+        unit: '',
+        available: false,
         icon: 'bi bi-lightning-charge',
         iconClass: 'icon-voltage',
-        warningMin: 210,
-        warningMax: 240,
-        criticalMin: 190,
-        criticalMax: 260,
+        warningThreshold: 240,
+        criticalThreshold: 260,
         notifyEmail: true,
-        notifySMS: true,
-        notifyTelegram: true,
-        notifyPush: true
+        notifyTelegram: true
+      },
+      {
+        type: 'smoke',
+        name: 'Khói',
+        description: 'Nồng độ khói',
+        unit: '',
+        available: false,
+        icon: 'bi bi-cloud-fog2',
+        iconClass: 'icon-smoke',
+        warningThreshold: 30,
+        criticalThreshold: 60,
+        notifyEmail: true,
+        notifyTelegram: true
+      },
+      {
+        type: 'gas',
+        name: 'Khí gas',
+        description: 'Nồng độ khí gas',
+        unit: '',
+        available: false,
+        icon: 'bi bi-wind',
+        iconClass: 'icon-gas',
+        warningThreshold: 100,
+        criticalThreshold: 200,
+        notifyEmail: true,
+        notifyTelegram: true
       }
     ]);
     
@@ -1336,7 +1284,6 @@ export default {
         fullName: user.fullName || '',
         email: user.email || '',
         phone: user.phone || '',
-        department: user.department || '',
         avatar: user.avatar || ''
       };
     }
@@ -1381,7 +1328,6 @@ export default {
         fullName: profileForm.value.fullName.trim(),
         email: profileForm.value.email.trim(),
         phone: profileForm.value.phone.trim(),
-        department: profileForm.value.department.trim(),
         avatar: profileForm.value.avatar.trim()
       };
       const errors = {};
@@ -1398,7 +1344,6 @@ export default {
         errors.phone = 'Số điện thoại phải có 7–20 ký tự số và định dạng hợp lệ.';
       }
 
-      if (values.department.length > 100) errors.department = 'Phòng ban không được vượt quá 100 ký tự.';
       if (values.avatar.length > 255) errors.avatar = 'Đường dẫn ảnh không được vượt quá 255 ký tự.';
       else if (values.avatar) {
         try {
@@ -1423,46 +1368,30 @@ export default {
     onMounted(async () => {
       setProfileForm(currentUser.value);
       await loadProfile();
-      
-      // Load from localStorage first
-      const savedSystem = localStorage.getItem('systemSettings');
-      if (savedSystem) {
-        try {
-          Object.assign(systemForm.value, JSON.parse(savedSystem));
-        } catch (e) { console.log('Invalid system settings'); }
-      }
-      
+
       const savedNotifications = localStorage.getItem('notificationSettings');
       if (savedNotifications) {
         try {
           Object.assign(notificationForm.value, JSON.parse(savedNotifications));
         } catch (e) { console.log('Invalid notification settings'); }
       }
-      
-      // Load from backend (thresholds và telegramEnabled)
+
       try {
         const response = await get('/settings');
         if (response.success && response.data) {
-          // Map backend field names to frontend
           const data = response.data;
-          if (data.temperatureWarning !== undefined) thresholds.value.tempHigh = data.temperatureWarning;
-          if (data.temperatureCritical !== undefined) thresholds.value.tempCritical = data.temperatureCritical;
-          if (data.humidityWarning !== undefined) thresholds.value.humidityHigh = data.humidityWarning;
-          if (data.humidityLow !== undefined) thresholds.value.humidityLow = data.humidityLow;
-          if (data.pressureHigh !== undefined) thresholds.value.pressureHigh = data.pressureHigh;
-          if (data.pressureLow !== undefined) thresholds.value.pressureLow = data.pressureLow;
-          if (data.smokeWarning !== undefined) thresholds.value.smokeWarning = data.smokeWarning;
-          if (data.smokeCritical !== undefined) thresholds.value.smokeCritical = data.smokeCritical;
-          if (data.gasWarning !== undefined) thresholds.value.gasWarning = data.gasWarning;
-          if (data.gasCritical !== undefined) thresholds.value.gasCritical = data.gasCritical;
-          
-          // Telegram enabled
           if (data.telegramEnabled !== undefined) {
             notificationForm.value.telegramEnabled = data.telegramEnabled;
           }
         }
       } catch (err) {
-        console.log('Settings not loaded from server:', err.message);
+        error(`Không tải được cài đặt cảnh báo: ${err.message}`);
+      }
+
+      await loadDevices();
+      if (isAdmin.value) {
+        await loadSystemSettings();
+        await loadHealth();
       }
     });
     
@@ -1516,12 +1445,42 @@ export default {
       }
     }
     
+    async function loadSystemSettings() {
+      try {
+        const response = await get('/settings/system');
+        if (!response.success || !response.data) {
+          throw new Error(response.message || 'Không tải được cấu hình hệ thống');
+        }
+        const { mqttPasswordConfigured: passwordConfigured, ...config } = response.data;
+        Object.assign(systemForm.value, config);
+        mqttPasswordConfigured.value = Boolean(passwordConfigured);
+      } catch (err) {
+        error(`Không tải được cấu hình hệ thống: ${err.message}`);
+      }
+    }
+
+    async function loadHealth() {
+      try {
+        const response = await get('/health');
+        mqttConnected.value = Boolean(response.data?.mqttConnected);
+      } catch (err) {
+        mqttConnected.value = false;
+        error(`Không tải được trạng thái MQTT: ${err.message}`);
+      }
+    }
+
     async function saveSystem() {
       saving.value = true;
       try {
-        // Lưu vào localStorage vì backend chưa hỗ trợ system settings
-        localStorage.setItem('systemSettings', JSON.stringify(systemForm.value));
-        success('Đã lưu cấu hình hệ thống (local)');
+        const { storageUsage, ...payload } = systemForm.value;
+        if (!payload.mqttPassword) delete payload.mqttPassword;
+        const response = await put('/settings/system', payload);
+        if (!response.success || !response.data) {
+          throw new Error(response.message || 'Lưu cấu hình hệ thống thất bại');
+        }
+        mqttPasswordConfigured.value = Boolean(response.data.mqttPasswordConfigured);
+        systemForm.value.mqttPassword = '';
+        success(response.message || 'Đã lưu cấu hình hệ thống');
       } catch (err) {
         error('Lỗi lưu cấu hình: ' + err.message);
       } finally {
@@ -1554,9 +1513,94 @@ export default {
         const response = await get('/devices');
         if (response.success && response.data) {
           devices.value = response.data;
+          if (!devices.value.some((device) => Number(device.id) === Number(selectedAsset.value))) {
+            selectedAsset.value = devices.value.length ? devices.value[0].id : null;
+          }
         }
       } catch (err) {
-        console.error('Lỗi tải danh sách thiết bị:', err);
+        error(`Lỗi tải danh sách thiết bị: ${err.message}`);
+      }
+    }
+
+    function getConfiguredSensor(device, sensorType) {
+      const sensors = device?.components?.sensors;
+      if (Array.isArray(sensors)) {
+        return sensors.find((item) =>
+          [item.id, item.type, item.sensorType].includes(sensorType)
+        ) || null;
+      }
+      if (!sensors || typeof sensors !== 'object') return null;
+
+      const directSensor = sensors[sensorType] || (sensorType === 'light' ? sensors.lux : null);
+      if (directSensor) return directSensor;
+
+      const sensor = Object.entries(sensors).find(([id, config]) =>
+        [id, config?.type, config?.sensorType].includes(sensorType)
+      );
+      return sensor?.[1] || null;
+    }
+
+    async function loadDeviceThresholds() {
+      if (!selectedAsset.value) return;
+      const requestId = ++thresholdLoadId;
+      thresholdLoading.value = true;
+      try {
+        const selectedDevice = devices.value.find((device) =>
+          Number(device.id) === Number(selectedAsset.value)
+        );
+        for (const sensor of sensorConfigs.value) {
+          const configuredSensor = getConfiguredSensor(selectedDevice, sensor.type);
+          sensor.available = Boolean(configuredSensor);
+          sensor.unit = configuredSensor?.unit || '';
+        }
+
+        const [response, summaryResponse] = await Promise.all([
+          get(`/devices/${selectedAsset.value}/thresholds`),
+          get(`/devices/${selectedAsset.value}/sensor-summary?hours=168`).catch((err) => {
+            error(`Không tải được đơn vị cảm biến từ dữ liệu thiết bị: ${err.message}`);
+            return null;
+          })
+        ]);
+        if (!response.success || !response.data) {
+          throw new Error(response.message || 'Không tải được ngưỡng thiết bị');
+        }
+        if (requestId !== thresholdLoadId) return;
+        if (summaryResponse?.success && Array.isArray(summaryResponse.data)) {
+          for (const stat of summaryResponse.data) {
+            const sensor = sensorConfigs.value.find((item) => item.type === stat.dataType);
+            if (sensor) {
+              sensor.available = true;
+              if (stat.unit) sensor.unit = stat.unit;
+            }
+          }
+        }
+        for (const saved of response.data.sensors || []) {
+          const sensor = sensorConfigs.value.find((item) => item.type === saved.type);
+          if (sensor) {
+            if (saved.warningThreshold !== undefined && saved.criticalThreshold !== undefined) {
+              Object.assign(sensor, saved);
+            } else {
+              // Convert configs saved by the previous four-boundary UI.
+              sensor.warningThreshold = saved.warningMax ?? sensor.warningThreshold;
+              sensor.criticalThreshold = saved.criticalMax ?? sensor.criticalThreshold;
+            }
+          }
+        }
+        const options = response.data.options || {};
+        globalMute.value = Boolean(options.globalMute);
+        triggerDelay.value = options.triggerDelay ?? 500;
+        logicEngine.value = options.logicEngine || 'or';
+        for (const sensor of sensorConfigs.value) {
+          const channels = options.channels?.[sensor.type];
+          if (channels) {
+            sensor.notifyEmail = channels.email;
+            sensor.notifyTelegram = channels.telegram;
+          }
+        }
+      } catch (err) {
+        if (requestId === thresholdLoadId) error(`Lỗi tải ngưỡng cảnh báo: ${err.message}`);
+      } finally {
+        if (requestId === thresholdLoadId) thresholdLoading.value = false;
       }
     }
 
@@ -1580,23 +1624,39 @@ export default {
     }
 
     async function saveThresholds() {
+      if (!selectedAsset.value) {
+        error('Vui lòng chọn thiết bị để lưu ngưỡng');
+        return;
+      }
+      const invalid = sensorConfigs.value.find((sensor) => !validateThreshold(sensor).valid);
+      if (invalid) {
+        error(`Vui lòng kiểm tra lại ngưỡng của ${invalid.name}`);
+        return;
+      }
+      const missingUnit = sensorConfigs.value.find((sensor) => sensor.available && !sensor.unit);
+      if (missingUnit) {
+        error(`Chưa khai báo đơn vị của cảm biến ${missingUnit.name}. Hãy cấu hình đơn vị trong thông tin thiết bị trước.`);
+        return;
+      }
+
       saving.value = true;
+      thresholdSaving.value = true;
       try {
-        // Map frontend field names sang backend field names
         const payload = {
-          temperatureWarning: thresholds.value.tempHigh,
-          temperatureCritical: thresholds.value.tempCritical,
-          humidityWarning: thresholds.value.humidityHigh,
-          humidityLow: thresholds.value.humidityLow,
-          pressureHigh: thresholds.value.pressureHigh,
-          pressureLow: thresholds.value.pressureLow,
-          smokeWarning: thresholds.value.smokeWarning,
-          smokeCritical: thresholds.value.smokeCritical,
-          gasWarning: thresholds.value.gasWarning,
-          gasCritical: thresholds.value.gasCritical
+          sensors: sensorConfigs.value.filter(sensor => sensor.available).map(({ type, warningThreshold, criticalThreshold }) => ({
+            type, warningThreshold, criticalThreshold
+          })),
+          options: {
+            globalMute: globalMute.value,
+            triggerDelay: Number(triggerDelay.value),
+            logicEngine: logicEngine.value,
+            channels: Object.fromEntries(sensorConfigs.value.map((sensor) => [
+              sensor.type,
+              { email: sensor.notifyEmail, telegram: sensor.notifyTelegram }
+            ]))
+          }
         };
-        
-        const response = await put('/settings', payload);
+        const response = await put(`/devices/${selectedAsset.value}/thresholds`, payload);
         if (response.success) {
           success('Đã lưu ngưỡng cảnh báo');
         } else {
@@ -1606,14 +1666,54 @@ export default {
         error('Lỗi lưu ngưỡng cảnh báo: ' + err.message);
       } finally {
         saving.value = false;
+        thresholdSaving.value = false;
       }
     }
+
+    watch(selectedAsset, () => {
+      if (isAdmin.value) loadDeviceThresholds();
+    });
     
     // Threshold Management Functions
     function copyToAllGroups() {
-      if (!confirm('Sao chép cấu hình hiện tại sang tất cả nhóm thiết bị?')) return;
-      // In real app, this would copy current config to all asset groups
-      success('Đã sao chép cấu hình sang tất cả nhóm');
+      if (!confirm('Áp dụng ngưỡng hiện tại cho tất cả thiết bị?')) return;
+      const invalid = sensorConfigs.value.find((sensor) => !validateThreshold(sensor).valid);
+      if (invalid) {
+        error(`Vui lòng kiểm tra lại ngưỡng của ${invalid.name}`);
+        return;
+      }
+      const missingUnit = sensorConfigs.value.find((sensor) => sensor.available && !sensor.unit);
+      if (missingUnit) {
+        error(`Chưa khai báo đơn vị của cảm biến ${missingUnit.name}. Hãy cấu hình đơn vị trong thông tin thiết bị trước.`);
+        return;
+      }
+      const payload = {
+        sensors: sensorConfigs.value.filter(sensor => sensor.available).map(({ type, warningThreshold, criticalThreshold }) => ({
+          type, warningThreshold, criticalThreshold
+        })),
+        options: {
+          globalMute: globalMute.value,
+          triggerDelay: Number(triggerDelay.value),
+          logicEngine: logicEngine.value,
+          channels: Object.fromEntries(sensorConfigs.value.map((sensor) => [
+            sensor.type,
+            { email: sensor.notifyEmail, telegram: sensor.notifyTelegram }
+          ]))
+        }
+      };
+      thresholdSaving.value = true;
+      Promise.allSettled(devices.value.map((device) =>
+        put(`/devices/${device.id}/thresholds`, payload)
+      )).then((results) => {
+        const failures = results.filter((result) => result.status === 'rejected');
+        if (failures.length) {
+          error(`Đã áp dụng cho ${results.length - failures.length}/${results.length} thiết bị; ${failures.length} thiết bị bị lỗi.`);
+          return;
+        }
+        success('Đã áp dụng ngưỡng cho tất cả thiết bị');
+      }).finally(() => {
+        thresholdSaving.value = false;
+      });
     }
     
     function exportConfig() {
@@ -1685,14 +1785,14 @@ export default {
     }
     
     function toggleNotify(sensor, field) {
-      if (globalMute.value && field !== 'notifyEmail') {
-        error('Đã tắt thông báo không nghiêm trọng');
-        return;
-      }
       sensor[field] = !sensor[field];
     }
     
     function testThreshold(sensor) {
+      if (!sensor.unit) {
+        error(`Chưa khai báo đơn vị của cảm biến ${sensor.name}`);
+        return;
+      }
       testModal.value = {
         show: true,
         sensor: sensor,
@@ -1711,16 +1811,16 @@ export default {
       
       let type, icon, title, message;
       
-      if (value < sensor.criticalMin || value > sensor.criticalMax) {
+      if (value > sensor.criticalThreshold) {
         type = 'critical';
         icon = 'bi bi-exclamation-octagon-fill';
         title = 'Nguy hiểm!';
-        message = `Giá trị ${value} nằm ngoài ngưỡng nguy hiểm (${sensor.criticalMin} - ${sensor.criticalMax})`;
-      } else if (value < sensor.warningMin || value > sensor.warningMax) {
+        message = `Giá trị ${value} vượt ngưỡng nguy hiểm (${sensor.criticalThreshold})`;
+      } else if (value >= sensor.warningThreshold) {
         type = 'warning';
         icon = 'bi bi-exclamation-triangle-fill';
         title = 'Cảnh báo';
-        message = `Giá trị ${value} nằm ngoài ngưỡng cảnh báo (${sensor.warningMin} - ${sensor.warningMax})`;
+        message = `Giá trị ${value} nằm trong vùng cảnh báo (${sensor.warningThreshold} - ${sensor.criticalThreshold})`;
       } else {
         type = 'success';
         icon = 'bi bi-check-circle-fill';
@@ -1732,66 +1832,11 @@ export default {
     }
     
     function validateThreshold(sensor) {
-      const messages = [];
-      let warningValid = true;
-      let criticalValid = true;
-      
-      // Check warning range is within critical range
-      if (sensor.warningMin < sensor.criticalMin) {
-        messages.push('Ngưỡng cảnh báo min phải >= ngưỡng nguy hiểm min');
-        warningValid = false;
-      }
-      if (sensor.warningMax > sensor.criticalMax) {
-        messages.push('Ngưỡng cảnh báo max phải <= ngưỡng nguy hiểm max');
-        warningValid = false;
-      }
-      if (sensor.warningMin >= sensor.warningMax) {
-        messages.push('Ngưỡng cảnh báo min phải < max');
-        warningValid = false;
-      }
-      if (sensor.criticalMin >= sensor.criticalMax) {
-        messages.push('Ngưỡng nguy hiểm min phải < max');
-        criticalValid = false;
-      }
-      
-      return { valid: messages.length === 0, warningValid, criticalValid, messages };
-    }
-    
-    function fixThresholdOrder(sensor) {
-      // Auto-fix min/max if inverted
-      if (sensor.warningMin > sensor.warningMax) {
-        [sensor.warningMin, sensor.warningMax] = [sensor.warningMax, sensor.warningMin];
-      }
-      if (sensor.criticalMin > sensor.criticalMax) {
-        [sensor.criticalMin, sensor.criticalMax] = [sensor.criticalMax, sensor.criticalMin];
-      }
-      // Ensure warning is within critical
-      sensor.warningMin = Math.max(sensor.warningMin, sensor.criticalMin);
-      sensor.warningMax = Math.min(sensor.warningMax, sensor.criticalMax);
-    }
-    
-    // Visual gauge width calculations
-    function getCriticalLowWidth(sensor) {
-      const range = sensor.criticalMax - sensor.criticalMin;
-      if (range === 0) return '20%';
-      const width = ((sensor.criticalMin - (sensor.criticalMin - range * 0.2)) / (range * 1.4)) * 100;
-      return Math.max(15, Math.min(width, 25)) + '%';
-    }
-    
-    function getWarningLowWidth(sensor) {
-      return '15%';
-    }
-    
-    function getNormalWidth(sensor) {
-      return '30%';
-    }
-    
-    function getWarningHighWidth(sensor) {
-      return '15%';
-    }
-    
-    function getCriticalHighWidth(sensor) {
-      return '15%';
+      const valid = Number.isFinite(sensor.warningThreshold) &&
+        Number.isFinite(sensor.criticalThreshold) &&
+        sensor.warningThreshold < sensor.criticalThreshold;
+      const messages = valid ? [] : ['Ngưỡng cảnh báo phải nhỏ hơn ngưỡng nguy hiểm'];
+      return { valid, messages };
     }
     
     function viewHistory() {
@@ -1850,26 +1895,18 @@ export default {
     }
 
     async function runBackup() {
-      try {
-        saving.value = true;
-        // Call API to run backup
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        success('Đã tạo sao lưu thành công');
-        lastBackup.value = 'Vừa xong';
-      } catch (err) {
-        error('Lỗi tạo sao lưu: ' + err.message);
-      } finally {
-        saving.value = false;
-      }
+      error('Backend chưa triển khai dịch vụ sao lưu; không có bản sao lưu nào được tạo.');
     }
 
     async function cleanupStorage() {
       try {
         saving.value = true;
-        // Call API to cleanup
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        success('Đã dọn dẹp dữ liệu thành công');
-        systemForm.value.storageUsage = '65%';
+        if (!confirm('Dọn dữ liệu cảm biến, cảnh báo và nhật ký đã quá thời hạn lưu trữ?')) return;
+        const response = await post('/settings/cleanup');
+        if (!response.success || !response.data) {
+          throw new Error(response.message || 'Dọn dẹp dữ liệu thất bại');
+        }
+        success(`Đã dọn dẹp: ${response.data.sensorData} dữ liệu cảm biến, ${response.data.alerts} cảnh báo, ${response.data.auditLogs} nhật ký`);
       } catch (err) {
         error('Lỗi dọn dẹp: ' + err.message);
       } finally {
@@ -1888,11 +1925,11 @@ export default {
       profileForm,
       passwordForm,
       systemForm,
+      mqttPasswordConfigured,
       notificationForm,
       telegramTest,
       testingTelegram,
       devices,
-      thresholds,
       // System status
       mqttConnected,
       telegramConnected,
@@ -1911,9 +1948,10 @@ export default {
       weekDays,
       // New Thresholds Design
       selectedAsset,
+      thresholdLoading,
+      thresholdSaving,
       globalMute,
       logicEngine,
-      assetGroups,
       sensorConfigs,
       triggerDelay,
       lastConfigChange,
@@ -1931,12 +1969,6 @@ export default {
       testThreshold,
       runTest,
       validateThreshold,
-      fixThresholdOrder,
-      getCriticalLowWidth,
-      getWarningLowWidth,
-      getNormalWidth,
-      getWarningHighWidth,
-      getCriticalHighWidth,
       viewHistory,
       // Computed
       getInitials,
