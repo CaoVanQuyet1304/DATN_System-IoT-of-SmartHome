@@ -85,11 +85,27 @@ export default {
     const oscillateEnabled = ref(false);
     const currentSpeed = ref(1);
 
-    const isOn = computed(() => {
-      return props.device.actuators?.some(a => a.state === 'ON');
+    // Kênh điều khiển riêng của panel này (tránh dùng chung kênh với panel khác)
+    const targetActuator = computed(() => {
+      const actuators = props.device.actuators || [];
+      const channel = props.control?.actuatorChannel;
+      if (channel != null) {
+        return actuators.find(a => a.channel === channel) || null;
+      }
+      return actuators[0] || null;
     });
+    const targetPwm = computed(() => {
+      const channels = props.device.pwmChannels || [];
+      const pwmChannel = props.control?.pwmChannel;
+      if (pwmChannel != null) {
+        return channels.find(c => c.channel === pwmChannel) || channels[0] || null;
+      }
+      return channels[0] || null;
+    });
+
+    const isOn = computed(() => targetActuator.value?.state === 'ON');
     const hasSpeed = computed(() =>
-      props.control.features?.speed !== false && (props.device.pwmChannels?.length || 0) > 0
+      props.control.features?.speed !== false && !!targetPwm.value
     );
     const hasOscillate = computed(() => props.control.features?.oscillate !== false);
     const hasTimer = computed(() => props.control.features?.timer !== false);
@@ -102,7 +118,7 @@ export default {
     }
 
     function togglePower() {
-      const actuator = props.device.actuators?.[0];
+      const actuator = targetActuator.value;
       if (actuator) {
         emit('toggle', props.device, actuator);
       }
@@ -110,7 +126,7 @@ export default {
 
     function setSpeed(speed) {
       currentSpeed.value = speed;
-      const pwmChannel = props.device.pwmChannels?.[0];
+      const pwmChannel = targetPwm.value;
       if (pwmChannel) {
         const value = speed === 1 ? 33 : speed === 2 ? 66 : 100;
         emit('speed', props.device, pwmChannel, value);
@@ -133,6 +149,8 @@ export default {
     return {
       isOn,
       hasSpeed,
+      targetActuator,
+      targetPwm,
       hasOscillate,
       hasTimer,
       oscillateEnabled,

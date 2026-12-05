@@ -707,11 +707,16 @@ export default {
         
         const dataByDevice = {};
         const devices = [];
+        let unit = '';
 
         (result.data || []).forEach(item => {
           const deviceId = String(item.deviceId || '');
           const deviceObj = (devicesStore.allDevices.value || []).find(d => String(d.id) === deviceId);
           if (!deviceObj) return;
+
+          if (!unit) {
+            unit = item.unit || deviceObj.components?.sensors?.[dataType]?.unit || '';
+          }
 
           if (!dataByDevice[deviceId]) {
             dataByDevice[deviceId] = [];
@@ -731,10 +736,10 @@ export default {
         devices.sort((left, right) => left.code.localeCompare(right.code, 'vi'));
         
         // Return real data from API only (no mock data)
-        return { devices, dataByDevice };
+        return { devices, dataByDevice, unit };
       } catch (error) {
         console.error(`Error fetching ${dataType} data:`, error);
-        return { devices: [], dataByDevice: {} };
+        return { devices: [], dataByDevice: {}, unit: '' };
       }
     }
 
@@ -1162,7 +1167,7 @@ export default {
       ];
 
       for (const sensor of sensorTypes) {
-        const { devices, dataByDevice } = await fetchSensorDataByDevice(sensor.key, chartTimeRange.value);
+        const { devices, dataByDevice, unit } = await fetchSensorDataByDevice(sensor.key, chartTimeRange.value);
         sensor.count.value = devices.length > 0 ? `${devices.length} thiết bị` : '0';
         const pageCount = Math.ceil(devices.length / devicesPerChartPage);
         const page = Math.min(chartPages.value[sensor.key], Math.max(0, pageCount - 1));
@@ -1183,7 +1188,7 @@ export default {
                   : sensor.instance === 'gasChartInstance' ? gasChartInstance
                     : lightChartInstance;
           currentChart?.destroy();
-          const chart = initMultiDeviceChart(sensor.ref, visibleDevices, dataByDevice, sensor.label, sensor.unit);
+          const chart = initMultiDeviceChart(sensor.ref, visibleDevices, dataByDevice, sensor.label, unit || sensor.unit);
           if (chart) {
             if (sensor.instance === 'tempChartInstance') tempChartInstance = chart;
             else if (sensor.instance === 'humidityChartInstance') humidityChartInstance = chart;

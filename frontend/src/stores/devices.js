@@ -222,7 +222,6 @@ async function createDevice(deviceData) {
       throw new Error(data.message || 'Tạo thiết bị thất bại');
     }
 
-    // Add to local state
     const device = normalizeDevice(data.data);
     state.devices.unshift(device);
     return device;

@@ -51,6 +51,10 @@ export default {
     device: {
       type: Object,
       required: true
+    },
+    control: {
+      type: Object,
+      default: () => ({})
     }
   },
   emits: ['toggle', 'mode'],
@@ -64,12 +68,20 @@ export default {
       { value: 'timer', label: 'Hẹn giờ', icon: 'bi bi-clock' }
     ];
 
-    const isOn = computed(() => {
-      return props.device.actuators?.some(a => a.state === 'ON');
+    // Kênh điều khiển riêng của panel này (tránh dùng chung kênh với panel khác)
+    const targetActuator = computed(() => {
+      const actuators = props.device.actuators || [];
+      const channel = props.control?.actuatorChannel;
+      if (channel != null) {
+        return actuators.find(a => a.channel === channel) || null;
+      }
+      return actuators[0] || null;
     });
 
+    const isOn = computed(() => targetActuator.value?.state === 'ON');
+
     function togglePower() {
-      const actuator = props.device.actuators?.[0];
+      const actuator = targetActuator.value;
       if (actuator) {
         emit('toggle', props.device, actuator);
       }

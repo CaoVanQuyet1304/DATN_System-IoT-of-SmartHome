@@ -101,24 +101,40 @@ export default {
       { value: 'party', label: 'Tiệc tùng', icon: 'bi bi-stars' }
     ];
 
-    const isOn = computed(() => {
-      return props.device.actuators?.some(a => a.state === 'ON');
+    // Kênh điều khiển riêng của panel này (tránh dùng chung kênh với panel khác)
+    const targetActuator = computed(() => {
+      const actuators = props.device.actuators || [];
+      const channel = props.control?.actuatorChannel;
+      if (channel != null) {
+        return actuators.find(a => a.channel === channel) || null;
+      }
+      return actuators[0] || null;
     });
+    const targetPwm = computed(() => {
+      const channels = props.device.pwmChannels || [];
+      const pwmChannel = props.control?.pwmChannel;
+      if (pwmChannel != null) {
+        return channels.find(c => c.channel === pwmChannel) || channels[0] || null;
+      }
+      return channels[0] || null;
+    });
+
+    const isOn = computed(() => targetActuator.value?.state === 'ON');
     const hasBrightness = computed(() =>
-      props.control.features?.brightness !== false && (props.device.pwmChannels?.length || 0) > 0
+      props.control.features?.brightness !== false && !!targetPwm.value
     );
     const hasColor = computed(() => props.control.features?.color !== false);
     const hasModes = computed(() => props.control.features?.modes !== false);
 
     function togglePower() {
-      const actuator = props.device.actuators?.[0];
+      const actuator = targetActuator.value;
       if (actuator) {
         emit('toggle', props.device, actuator);
       }
     }
 
     function updateBrightness() {
-      const pwmChannel = props.device.pwmChannels?.[0];
+      const pwmChannel = targetPwm.value;
       if (pwmChannel) {
         emit('brightness', props.device, pwmChannel, brightness.value);
       }
@@ -137,6 +153,8 @@ export default {
     return {
       isOn,
       hasBrightness,
+      targetActuator,
+      targetPwm,
       hasColor,
       hasModes,
       brightness,
