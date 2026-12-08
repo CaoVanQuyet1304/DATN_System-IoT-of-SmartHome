@@ -261,6 +261,62 @@ const ackAlert = asyncHandler(async (req, res) => {
   res.json({ success: true, data: serialized });
 });
 
+const getAlertById = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+
+  const alert = await Alert.findByPk(id, {
+    include: [
+      { model: Device, as: "device" },
+      { model: User, as: "acknowledgedByUser", attributes: ["id", "fullName", "email"] },
+      { model: User, as: "resolvedByUser", attributes: ["id", "fullName", "email"] }
+    ]
+  });
+
+  if (!alert) {
+    throw ErrorTypes.NotFound("Cảnh báo");
+  }
+
+  res.json({ success: true, data: alert });
+});
+
+const ackAllAlerts = asyncHandler(async (req, res) => {
+  const { note } = req.body || {};
+
+  if (!req.user) {
+    throw ErrorTypes.Unauthorized();
+  }
+
+  const deviceIds = await getAlertDeviceScope(req.user);
+  const where = buildAlertWhere(deviceIds, { status: "new" });
+
+  const [affected] = await Alert.update(
+    {
+      status: "acknowledged",
+      acknowledgedAt: new Date(),
+      acknowledgedBy: req.user.id,
+      acknowledgedNote: note || "Đánh dấu đã đọc hàng loạt"
+    },
+    { where }
+  );
+
+  if (AuditLog && affected > 0) {
+    try {
+      await AuditLog.create({
+        userId: req.user.id,
+        action: "alert_acknowledged_all",
+        resourceType: "alert",
+        resourceId: "all",
+        details: { note, affected },
+        ipAddress: req.ip
+      });
+    } catch (err) {
+      console.error("[AuditLog] Error creating alert_acknowledged_all log:", err.message);
+    }
+  }
+
+  res.json({ success: true, data: { affected } });
+});
+
 const resolveAlert = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { note } = req.body || {};
@@ -322,6 +378,8 @@ const resolveAlert = asyncHandler(async (req, res) => {
 module.exports = {
   getAlerts,
   getAlertSummary,
+  getAlertById,
+  ackAllAlerts,
   ackAlert,
   resolveAlert
 };

@@ -351,7 +351,8 @@ export default {
     }
 
     function viewHistory() {
-      router.push(`/history?device=${props.device.id}`);
+      // Mở trang giám sát/dữ liệu cảm biến chi tiết của thiết bị
+      router.push({ name: 'device-monitor', params: { id: props.device.id } });
       emit('close');
     }
 

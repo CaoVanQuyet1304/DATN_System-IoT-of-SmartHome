@@ -27,7 +27,7 @@ const {
   toggleDeviceActive,
   toggleDeviceConnection
 } = require("../controllers/deviceController");
-const { getAlerts, getAlertSummary, ackAlert, resolveAlert } = require("../controllers/alertController");
+const { getAlerts, getAlertSummary, getAlertById, ackAllAlerts, ackAlert, resolveAlert } = require("../controllers/alertController");
 const { getDashboardSummary } = require("../controllers/dashboardController");
 const { getSensorData, getLatestSensorData, getDeviceSensorSummary, createSensorData } = require("../controllers/sensorDataController");
 const { getRules, createRule, deleteRule, updateRule } = require("../controllers/ruleController");
@@ -35,6 +35,11 @@ const { getSchedules, createSchedule, deleteSchedule, updateSchedule } = require
 const {
   getSettings,
   updateSettings,
+  getSystemSettings,
+  updateSystemSettings,
+  getDeviceThresholds,
+  updateDeviceThresholds,
+  runStorageCleanup,
   getDeviceSettings,
   updateDeviceSettings
 } = require("../controllers/settingController");
@@ -94,6 +99,8 @@ router.post("/devices/:id/toggle-active", auth("admin"), toggleDeviceActive);
 router.post("/devices/:id/toggle-connection", auth("admin"), toggleDeviceConnection);
 router.get("/devices/:id/settings", checkDeviceConfigPermission, verifyDevicePermission, getDeviceSettings);
 router.put("/devices/:id/settings", auth("admin"), updateDeviceSettings);
+router.get("/devices/:id/thresholds", checkDeviceConfigPermission, verifyDevicePermission, getDeviceThresholds);
+router.put("/devices/:id/thresholds", auth("admin"), updateDeviceThresholds);
 
 router.get("/device-groups", getDeviceGroups);
 router.post("/device-groups", auth("admin"), createDeviceGroup);
@@ -105,8 +112,10 @@ router.post("/permissions/revoke-group", auth("admin"), revokeDeviceGroupPermiss
 
 router.get("/alerts", getAlerts);
 router.get("/alerts/summary", getAlertSummary);
+router.put("/alerts/ack-all", ackAllAlerts);
 router.put("/alerts/:id/ack", ackAlert);
 router.put("/alerts/:id/resolve", resolveAlert);
+router.get("/alerts/:id", getAlertById);
 router.get("/sensor-data", getSensorData);
 router.get("/sensor-data/:deviceId/latest", checkDeviceViewPermission, verifyDevicePermission, getLatestSensorData);
 router.post("/sensor-data", createSensorData);
@@ -140,5 +149,8 @@ router.delete("/schedules/:id", auth("admin"), deleteSchedule);
 
 router.get("/settings", getSettings);
 router.put("/settings", auth("admin"), updateSettings);
+router.get("/settings/system", auth("admin"), getSystemSettings);
+router.put("/settings/system", auth("admin"), updateSystemSettings);
+router.post("/settings/cleanup", auth("admin"), runStorageCleanup);
 
 module.exports = router;

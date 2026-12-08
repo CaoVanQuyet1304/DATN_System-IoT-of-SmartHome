@@ -670,6 +670,31 @@ export default {
       selectedAlert.value = alert;
     }
 
+    async function openAlertFromQuery(alertId) {
+      if (alertId == null || alertId === '') return;
+
+      // Ưu tiên cảnh báo đã có sẵn trong danh sách đang tải
+      const found = allAlerts.value.find(a => String(a.id) === String(alertId));
+      if (found) {
+        viewAlertDetail(found);
+        return;
+      }
+
+      // Nếu chưa có (nằm ngoài trang hiện tại), tải trực tiếp theo ID
+      try {
+        const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+        const response = await fetch(`/api/alerts/${alertId}`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const data = await response.json();
+        if (response.ok && data.success && data.data) {
+          viewAlertDetail(data.data);
+        }
+      } catch (err) {
+        console.error('Không tải được chi tiết cảnh báo:', err.message);
+      }
+    }
+
     // Format helpers
     function formatNumber(num) {
       if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
@@ -831,6 +856,14 @@ export default {
 
     const router = inject('router');
 
+    // Mở chi tiết cảnh báo khi điều hướng tới với query ?id=<alertId>
+    watch(
+      () => router.currentRoute.value?.query?.id,
+      (id) => {
+        if (id) openAlertFromQuery(id);
+      }
+    );
+
     // Lifecycle
     const socketUnsubscribes = [];
 
@@ -841,13 +874,7 @@ export default {
       socketUnsubscribes.push(socketStore.on('alert:update', handleAlertUpdate));
 
       // Check for alert ID in query params
-      const alertId = router.currentRoute.value?.query?.id;
-      if (alertId) {
-        const alert = allAlerts.value.find(a => a.id == alertId);
-        if (alert) {
-          viewAlertDetail(alert);
-        }
-      }
+      openAlertFromQuery(router.currentRoute.value?.query?.id);
     });
 
     onUnmounted(() => {

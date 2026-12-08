@@ -99,6 +99,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import authStore from '../../stores/auth.js';
 import alertsStore from '../../stores/alerts.js';
+import socketStore from '../../stores/socket.js';
 
 export default {
   name: 'Header',
@@ -156,13 +157,33 @@ export default {
       }
     }
     
+    function handleNewAlert(alert) {
+      if (!alert || alert.id == null) return;
+      alertsStore.addAlert(alert);
+      alertsStore.fetchAlertSummary().catch(() => {});
+    }
+
+    function handleAlertUpdate(alert) {
+      if (!alert || alert.id == null) return;
+      alertsStore.updateAlert(alert);
+      alertsStore.fetchAlertSummary().catch(() => {});
+    }
+
+    const socketUnsubscribes = [];
+
     onMounted(() => {
       document.addEventListener('click', closePanels);
       alertsStore.fetchAlerts();
+      // Đăng ký nhận cảnh báo mới theo thời gian thực để menu thông báo luôn theo sát thực tế
+      socketStore.initializeSocket();
+      socketUnsubscribes.push(socketStore.on('alert:new', handleNewAlert));
+      socketUnsubscribes.push(socketStore.on('alert:update', handleAlertUpdate));
     });
     
     onUnmounted(() => {
       document.removeEventListener('click', closePanels);
+      socketUnsubscribes.forEach(unsub => unsub?.());
+      socketUnsubscribes.length = 0;
     });
     
     function getAlertIcon(severity) {
@@ -183,13 +204,20 @@ export default {
     }
     
     async function markAllAsRead() {
-      await alertsStore.markAllAsRead();
+      try {
+        await alertsStore.markAllAsRead();
+      } catch (error) {
+        console.error('Đánh dấu đã đọc thất bại:', error.message);
+      }
     }
     
     function viewAlert(alert) {
       showNotifications.value = false;
-      if (alert.deviceId) {
-        router.push({ path: '/devices', query: { deviceId: alert.deviceId } });
+      // Điều hướng đến trang quản lý cảnh báo và mở chi tiết cảnh báo được chọn
+      if (alert && alert.id != null) {
+        router.push({ name: 'history', query: { id: alert.id } });
+      } else {
+        router.push('/history');
       }
     }
     

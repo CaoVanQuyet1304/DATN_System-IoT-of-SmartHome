@@ -49,7 +49,7 @@ const filteredAlerts = computed(() => {
   return result;
 });
 
-const recentAlerts = computed(() => state.alerts.slice(0, 5));
+const recentAlerts = computed(() => state.alerts.slice(0, 10));
 const alertSummary = computed(() => state.summary);
 
 // Actions
@@ -154,11 +154,32 @@ async function controlDeviceFromAlert(deviceId, action, payload = {}) {
   }
 }
 
-async function markAllAsRead() {
-  const unreadAlerts = state.alerts.filter(a => a.status === 'new');
-  for (const alert of unreadAlerts) {
-    await acknowledgeAlert(alert.id, 'Đánh dấu đã đọc hàng loạt');
+async function markAllAsRead(note = 'Đánh dấu đã đọc hàng loạt') {
+  const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+  const response = await fetch('/api/alerts/ack-all', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ note })
+  });
+
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || 'Đánh dấu đã đọc thất bại');
   }
+
+  // Cập nhật toàn bộ cảnh báo chưa đọc đang có trong state sang trạng thái đã xác nhận
+  const acknowledgedAt = new Date().toISOString();
+  state.alerts.forEach((alert, index) => {
+    if (alert.status === 'new') {
+      state.alerts[index] = { ...alert, status: 'acknowledged', acknowledgedAt };
+    }
+  });
+
+  await fetchAlertSummary();
+  return data.data;
 }
 
 function addAlert(alert) {
