@@ -393,28 +393,35 @@ Sau khi đăng nhập, các khu vực chính:
 3. Thiết bị nhận lệnh, thực thi rồi gửi `ack` → trạng thái command chuyển thành `acked`.
 4. Nếu thiết bị không phản hồi trong thời gian chờ, command chuyển thành `timeout`.
 
-**Cấu hình ngưỡng cảnh báo** (qua API, cần token admin):
+**Ngưỡng cảnh báo theo thiết bị** (cần token admin):
 
 ```http
-PUT /api/settings
+PUT /api/devices/8/thresholds
 Content-Type: application/json
 Authorization: Bearer <JWT>
 
 {
-  "alertRules": [
+  "sensors": [
     {
-      "sensorType": "temperature",
-      "operator": ">=",
-      "threshold": 28,
-      "severity": "warning",
-      "cooldownSeconds": 60,
-      "alertType": "temperature"
+      "type": "temperature",
+      "warningThreshold": 36,
+      "criticalThreshold": 40
     }
-  ]
+  ],
+  "options": {
+    "globalMute": false,
+    "triggerDelay": 500,
+    "logicEngine": "or",
+    "channels": {
+      "temperature": { "email": true, "telegram": true }
+    }
+  }
 }
 ```
 
-Sau đó gửi telemetry vượt ngưỡng (dùng simulator) để tạo cảnh báo.
+Các ngưỡng phải tăng dần: giá trị dưới 36°C bình thường, từ 36°C đến hết 40°C cảnh báo, trên 40°C nguy hiểm. Ngưỡng được lưu trong `alert_thresholds` và áp dụng trực tiếp khi backend xử lý telemetry. `GET /api/devices/:id/thresholds` đọc lại cấu hình. `logicEngine: "and"` yêu cầu mọi cảm biến có mặt trong cùng bản tin telemetry đều vượt ngưỡng.
+
+Cấu hình hệ thống được đọc/lưu qua `GET/PUT /api/settings/system`; dữ liệu nằm trong `settings`. Thay đổi MQTT, cổng ứng dụng, thời gian lưu và heartbeat áp dụng sau khi khởi động lại backend. Mật khẩu MQTT không được trả về API. `POST /api/settings/cleanup` chạy dọn dữ liệu theo chính sách lưu trữ; dịch vụ tạo file backup chưa được triển khai.
 
 ---
 
@@ -460,6 +467,9 @@ Base URL: `http://localhost:4001/api`. Các API bảo vệ cần header `Authori
 | Permissions | `POST /permissions/grant` \| `/revoke` | Cấp/thu hồi quyền thiết bị (admin) |
 | Audit | `GET /audit-logs` | Nhật ký thao tác (admin) |
 | Settings | `GET/PUT /settings` | Đọc/cập nhật cấu hình |
+| Settings | `GET/PUT /settings/system` | Đọc/lưu cấu hình hệ thống (admin) |
+| Settings | `GET/PUT /devices/:id/thresholds` | Đọc/lưu ngưỡng theo thiết bị (admin) |
+| Settings | `POST /settings/cleanup` | Dọn dữ liệu quá hạn (admin) |
 | Telegram | `POST /test-telegram` | Gửi thử tin nhắn Telegram |
 | Emergency | `POST /emergency-stop` | Dừng khẩn cấp (admin) |
 

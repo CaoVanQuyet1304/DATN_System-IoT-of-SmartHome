@@ -22,14 +22,14 @@
  *   --prefix     Tiền tố mã thiết bị           (mặc định LOAD_TEST_PREFIX=LOAD)
  *
  * Lưu ý: script cần backend đang chạy (đã kết nối broker + MySQL) và các thiết bị
- * LOAD-* đã được cấp token trùng với SIMULATOR_DEVICE_TOKENS trong .env.
+ * LOAD-* đã được tạo trong DB. Token danh tính được dẫn xuất tự động từ mã thiết bị.
  */
 
 const mqtt = require("mqtt");
 const { Op } = require("sequelize");
 const env = require("../backend/config/env");
 const { sequelize, Device, SensorData } = require("../backend/models");
-const { assertDeviceTokens, getDeviceToken } = require("../backend/utils/simulatorAuth");
+const { getDeviceToken } = require("../backend/utils/simulatorAuth");
 
 function readArgs() {
   const args = {};
@@ -115,9 +115,6 @@ async function waitForDrain(deviceIds, { intervalMs = 1000, stableRounds = 3, ma
 
 async function main() {
   const deviceCodes = Array.from({ length: DEVICE_COUNT }, (_, index) => deviceCode(index + 1));
-  if (!assertDeviceTokens(deviceCodes)) {
-    throw new Error("Hãy cấp token cho các thiết bị load test trước khi chạy.");
-  }
 
   await sequelize.authenticate();
 

@@ -21,4 +21,15 @@ setInterval(() => {
   pubCount = 0;
 }, 5000);
 
+server.on("error", (error) => {
+  if (error.code === "EADDRINUSE") {
+    console.error(
+      `[LocalBroker] Cổng ${PORT} đang bị chiếm. Hãy tắt broker cũ hoặc chạy lại với LOCAL_BROKER_PORT khác.`
+    );
+  } else {
+    console.error("[LocalBroker] Lỗi server:", error.message);
+  }
+  process.exit(1);
+});
+
 server.listen(PORT, () => console.log(`[LocalBroker] listening on ${PORT}`));

@@ -1,7 +1,7 @@
 const mqtt = require("mqtt");
 const readline = require("readline");
 const env = require("./backend/config/env");
-const { assertDeviceTokens, getDeviceToken } = require("./backend/utils/simulatorAuth");
+const { getDeviceToken } = require("./backend/utils/simulatorAuth");
 
 const topicRoot = env.mqtt.topicRoot;
 const telemetryIntervalMs = 3000;
@@ -304,11 +304,8 @@ function shutdown() {
 }
 
 function startSimulator() {
-  if (!assertDeviceTokens(devices.map((device) => device.deviceCode))) {
-    process.exitCode = 1;
-    return;
-  }
-
+  // Token danh tính được dẫn xuất tự động từ mã thiết bị, nên thiết bị chính
+  // hãng sẽ được server tự thêm vào hệ thống ở lần kết nối đầu tiên.
   sensorClient = createDeviceClient(devices[0]);
   createDeviceClient(devices[1]);
   telemetryTimer = setInterval(() => publishTelemetry(sensorClient), telemetryIntervalMs);

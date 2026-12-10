@@ -1,6 +1,6 @@
 const mqtt = require("mqtt");
 const env = require("./backend/config/env");
-const { assertDeviceTokens, getDeviceToken } = require("./backend/utils/simulatorAuth");
+const { deriveDeviceToken } = require("./backend/utils/deviceEnrollment");
 
 const topicRoot = env.mqtt.topicRoot;
 const statusHeartbeatIntervalMs = 20_000;
@@ -258,7 +258,7 @@ function randomize(base, variance, type) {
 
 function createDeviceClient(profile) {
   const metadata = buildMetadata(profile);
-  const token = getDeviceToken(profile.deviceCode);
+  const token = profile.token;
   let heartbeatTimer;
   const client = mqtt.connect(env.mqtt.brokerUrl, {
     clientId: `sim-${profile.deviceCode}`,
@@ -369,11 +369,14 @@ function createDeviceClient(profile) {
   clients.push({ client, profile, metadata });
 }
 
-if (assertDeviceTokens(profiles.map((profile) => profile.deviceCode))) {
-  profiles.forEach(createDeviceClient);
-} else {
-  process.exitCode = 1;
+// Token danh tính được dẫn xuất từ mã thiết bị theo khoá "nhà máy" nên trùng
+// khớp với token trong DB và firmware — thiết bị chỉ cần cắm điện là chạy,
+// server tự thêm thiết bị chính hãng vào hệ thống ở lần kết nối đầu tiên.
+for (const profile of profiles) {
+  profile.token = deriveDeviceToken(profile.deviceCode);
+  createDeviceClient(profile);
 }
+console.log(`[SIM] Đã khởi động ${profiles.length} thiết bị giả lập với token danh tính dẫn xuất.`);
 
 process.on("SIGINT", () => {
   console.log("\n[SIM] Đang tắt máy giả lập...");
@@ -396,7 +399,7 @@ process.on("SIGINT", () => {
         deviceType: profile.deviceType,
         components: metadata,
         timestamp: new Date().toISOString(),
-        token: getDeviceToken(profile.deviceCode)
+        token: profile.token
       }),
       { qos: 1, retain: false },
       (error) => {
