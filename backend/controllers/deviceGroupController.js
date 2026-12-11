@@ -4,9 +4,18 @@ const asyncHandler = require("../utils/asyncHandler");
 const { refreshUserAccess } = require("../services/socketService");
 
 const getDeviceGroups = asyncHandler(async (req, res) => {
+  const isAdmin = req.user?.role === "admin";
   const groups = await DeviceGroup.findAll({
     where: { isActive: true },
-    include: [{ model: Device, as: "devices", attributes: ["id", "deviceCode", "name", "location", "deviceType", "isOnline"] }],
+    include: [{
+      model: Device,
+      as: "devices",
+      attributes: ["id", "deviceCode", "name", "location", "deviceType", "isOnline"],
+      ...(isAdmin ? {} : {
+        where: { id: { [Op.in]: req.accessibleDeviceIds || [] } },
+        required: true
+      })
+    }],
     order: [["sortOrder", "ASC"], ["name", "ASC"]]
   });
 

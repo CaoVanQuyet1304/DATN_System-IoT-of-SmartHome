@@ -473,6 +473,8 @@ Base URL: `http://localhost:4001/api`. Các API bảo vệ cần header `Authori
 | Telegram | `POST /test-telegram` | Gửi thử tin nhắn Telegram |
 | Emergency | `POST /emergency-stop` | Dừng khẩn cấp (admin) |
 
+Người dùng thường chỉ nhận danh sách, dashboard, dữ liệu cảm biến, cảnh báo và sự kiện realtime của thiết bị được cấp quyền. Quyền `view` chỉ cho phép xem; quyền `control` cho phép xem và gửi lệnh điều khiển. Admin không bị giới hạn theo thiết bị. Khi thu hồi/cấp quyền, quyền REST và các room Socket.IO được cập nhật theo dữ liệu permission; tài khoản bị vô hiệu hóa không thể tiếp tục gọi API.
+
 ---
 
 ## 14. npm scripts

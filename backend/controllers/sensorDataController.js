@@ -15,9 +15,21 @@ const getSensorData = asyncHandler(async (req, res) => {
   const points   = Math.min(Math.max(Number(req.query.points) || 150, 10), 300);
 
   const where = {};
+  const isAdmin = req.user?.role === "admin";
+  const accessibleDeviceIds = req.accessibleDeviceIds || [];
+  if (!isAdmin) {
+    if (accessibleDeviceIds.length === 0) {
+      return res.json({ success: true, data: [] });
+    }
+    where.deviceId = { [Op.in]: accessibleDeviceIds };
+  }
   if (dataType)  where.dataType  = dataType;
 
-  if (deviceId) where.deviceId = deviceId;
+  if (deviceId) {
+    where.deviceId = isAdmin
+      ? deviceId
+      : { [Op.and]: [deviceId, { [Op.in]: accessibleDeviceIds }] };
+  }
 
   // Xác định khoảng thời gian: ưu tiên from/to, sau đó tới hours (số giờ gần đây)
   const toDate = to ? new Date(to) : null;
@@ -63,11 +75,13 @@ const getSensorData = asyncHandler(async (req, res) => {
     toDate: endDate,
     dataType,
     deviceId: deviceId ? Number(deviceId) : null,
+    accessibleDeviceIds,
     microBucketSeconds: 10
   };
 
   if (dataType) filters.push("data_type = :dataType");
   if (deviceId) filters.push("device_id = :deviceId");
+  if (!isAdmin) filters.push("device_id IN (:accessibleDeviceIds)");
 
   const rows = await sequelize.query(`
     SELECT

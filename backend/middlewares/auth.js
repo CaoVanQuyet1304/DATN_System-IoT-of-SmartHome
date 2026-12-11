@@ -17,6 +17,9 @@ const auth = (role) => {
       if (!user) {
         return res.status(401).json({ success: false, message: "Không tìm thấy người dùng" });
       }
+      if (!user.isActive) {
+        return res.status(403).json({ success: false, message: "Tài khoản đã bị vô hiệu hóa" });
+      }
 
       const roleLevel = { user: 1, admin: 2 };
       if (!roleLevel[user.role]) {

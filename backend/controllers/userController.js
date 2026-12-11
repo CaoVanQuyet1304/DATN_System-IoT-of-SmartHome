@@ -126,6 +126,16 @@ const getUserDetail = asyncHandler(async (req, res) => {
   res.json({ success: true, data: user });
 });
 
+const getMyDevicePermissions = asyncHandler(async (req, res) => {
+  const permissions = await UserDevicePermission.findAll({
+    where: { userId: req.user.id },
+    attributes: ["deviceId", "permission"],
+    order: [["deviceId", "ASC"]]
+  });
+
+  res.json({ success: true, data: permissions });
+});
+
 /**
  * Activate/Deactivate user
  */
@@ -337,6 +347,7 @@ module.exports = {
   deleteUser,
   getUsers,
   getUserDetail,
+  getMyDevicePermissions,
   updateUserStatus,
   updateUserRole,
   grantDevicePermission,

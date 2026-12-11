@@ -1,15 +1,33 @@
-const { Alert, Device, User, AuditLog } = require("../models");
+const { Alert, Device, User, AuditLog, UserDevicePermission } = require("../models");
 const { Op } = require("sequelize");
 const asyncHandler = require("../utils/asyncHandler");
 const { emitEvent } = require("../services/socketService");
 const { ErrorTypes } = require("../utils/appError");
 
 async function ensureAlertDeviceAccess(user, deviceId) {
-  return;
+  if (user.role === "admin") {
+    return;
+  }
+
+  const permission = await UserDevicePermission.findOne({
+    where: { userId: user.id, deviceId },
+    attributes: ["permission"]
+  });
+  if (!permission) {
+    throw ErrorTypes.Forbidden();
+  }
 }
 
 async function getAlertDeviceScope(user) {
-  return null;
+  if (user.role === "admin") {
+    return null;
+  }
+
+  const permissions = await UserDevicePermission.findAll({
+    where: { userId: user.id },
+    attributes: ["deviceId"]
+  });
+  return [...new Set(permissions.map(({ deviceId }) => deviceId))];
 }
 
 function buildAlertWhere(deviceIds, filters = {}) {
@@ -275,6 +293,8 @@ const getAlertById = asyncHandler(async (req, res) => {
   if (!alert) {
     throw ErrorTypes.NotFound("Cảnh báo");
   }
+
+  await ensureAlertDeviceAccess(req.user, alert.deviceId);
 
   res.json({ success: true, data: alert });
 });

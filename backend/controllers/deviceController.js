@@ -35,7 +35,11 @@ function pickDevicePayload(payload = {}) {
 }
 
 const getDevices = asyncHandler(async (req, res) => {
+  const where = req.user?.role === "admin"
+    ? {}
+    : { id: { [Op.in]: req.accessibleDeviceIds || [] } };
   const devices = await Device.findAll({
+    where,
     include: [{ model: DeviceGroup, as: "groups", attributes: ["id", "name", "color", "icon", "parentId"], through: { attributes: [] } }],
     order: [["name", "ASC"]]
   });

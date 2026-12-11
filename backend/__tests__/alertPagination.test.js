@@ -67,7 +67,7 @@ describe("getAlerts pagination", () => {
     });
   });
 
-  test("keeps a user's full device scope when filtering by device", async () => {
+  test("does not return alerts for a device outside the user's scope", async () => {
     UserDevicePermission.findAll.mockResolvedValue([{ deviceId: 7 }, { deviceId: 9 }]);
     const req = {
       user: { id: 4, role: "user" },
@@ -79,10 +79,24 @@ describe("getAlerts pagination", () => {
 
     const [options] = Alert.findAndCountAll.mock.calls[0];
     expect(options.limit).toBe(100);
-    expect(options.where.deviceId).toBe("8");
+    expect(options.where.deviceId[Op.in]).toEqual([]);
     expect(options.offset).toBe(0);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       pagination: { page: 1, limit: 100, total: 0, totalPages: 0 }
     }));
+  });
+
+  test("allows filtering alerts to an assigned device", async () => {
+    UserDevicePermission.findAll.mockResolvedValue([{ deviceId: 7 }, { deviceId: 9 }]);
+    const req = {
+      user: { id: 4, role: "user" },
+      query: { deviceId: "7" }
+    };
+    const res = { json: jest.fn() };
+
+    await getAlerts(req, res, jest.fn());
+
+    const [options] = Alert.findAndCountAll.mock.calls[0];
+    expect(options.where.deviceId).toBe("7");
   });
 });

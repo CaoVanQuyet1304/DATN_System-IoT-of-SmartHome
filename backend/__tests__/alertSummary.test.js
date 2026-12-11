@@ -58,7 +58,7 @@ describe("getAlertSummary", () => {
     });
   });
 
-  test("includes every device for a user", async () => {
+  test("limits summary counts to the user's assigned devices", async () => {
     UserDevicePermission.findAll.mockResolvedValue([{ deviceId: 7 }, { deviceId: 9 }]);
     Alert.count.mockResolvedValue(0);
     const res = { json: jest.fn() };
@@ -67,7 +67,7 @@ describe("getAlertSummary", () => {
 
     expect(Alert.count).toHaveBeenCalledTimes(9);
     for (const [{ where }] of Alert.count.mock.calls) {
-      expect(where.deviceId).toBeUndefined();
+      expect(where.deviceId[Op.in]).toEqual([7, 9]);
     }
     expect(res.json).toHaveBeenCalledWith({
       success: true,

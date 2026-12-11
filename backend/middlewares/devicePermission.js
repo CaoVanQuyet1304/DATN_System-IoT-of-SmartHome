@@ -1,55 +1,107 @@
-/**
- * Middleware kiểm tra quyền xem device
- * Người dùng đã xác thực có quyền xem thiết bị
- */
+const { UserDevicePermission } = require("../models");
+
+const DEVICE_ROOM_PREFIX = "device:";
+
+function isAdmin(req) {
+  return req.user?.role === "admin";
+}
+
 function checkDeviceViewPermission(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ success: false, message: "Chưa xác thực" });
   }
 
+  req.requiredDevicePermission = "view";
   return next();
 }
 
-/**
- * Middleware kiểm tra quyền điều khiển device
- * Người dùng đã xác thực có quyền điều khiển thiết bị
- */
 function checkDeviceControlPermission(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ success: false, message: "Chưa xác thực" });
   }
 
+  req.requiredDevicePermission = "control";
   return next();
 }
 
-/**
- * Middleware kiểm tra quyền cấu hình device
- * Chỉ Admin có quyền cấu hình
- */
 function checkDeviceConfigPermission(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ success: false, message: "Chưa xác thực" });
   }
 
-  // Chỉ Admin có quyền cấu hình
-  if (req.user.role === "admin") {
+  if (isAdmin(req)) {
     return next();
   }
 
   return res.status(403).json({ success: false, message: "Chỉ quản trị viên được cấu hình thiết bị" });
 }
 
-/**
- * Middleware xác minh quyền device
- * Cần được sử dụng sau checkDevice*Permission
- */
 async function verifyDevicePermission(req, res, next) {
-  return next();
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: "Chưa xác thực" });
+  }
+  if (isAdmin(req)) {
+    return next();
+  }
+
+  const deviceId = req.params.id
+    || req.params.deviceId
+    || req.query.deviceId
+    || req.body?.deviceId;
+
+  // Collection endpoints enforce their complete accessible-device scope in the controller.
+  if (deviceId === undefined || deviceId === null || deviceId === "") {
+    return next();
+  }
+
+  try {
+    const permissions = await UserDevicePermission.findAll({
+      where: { userId: req.user.id, deviceId },
+      attributes: ["permission"]
+    });
+    const requiredPermission = req.requiredDevicePermission || "view";
+    const permitted = permissions.some(({ permission }) => (
+      requiredPermission === "control"
+        ? permission === "control"
+        : permission === "view" || permission === "control"
+    ));
+
+    if (!permitted) {
+      return res.status(403).json({ success: false, message: "Bạn không có quyền truy cập thiết bị này" });
+    }
+
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function loadDevicePermissionScope(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: "Chưa xác thực" });
+  }
+  if (isAdmin(req)) {
+    req.accessibleDeviceIds = null;
+    return next();
+  }
+
+  try {
+    const permissions = await UserDevicePermission.findAll({
+      where: { userId: req.user.id },
+      attributes: ["deviceId"]
+    });
+    req.accessibleDeviceIds = [...new Set(permissions.map(({ deviceId }) => deviceId))];
+    return next();
+  } catch (error) {
+    return next(error);
+  }
 }
 
 module.exports = {
   checkDeviceViewPermission,
   checkDeviceControlPermission,
   checkDeviceConfigPermission,
-  verifyDevicePermission
+  verifyDevicePermission,
+  loadDevicePermissionScope,
+  DEVICE_ROOM_PREFIX
 };

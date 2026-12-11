@@ -3,8 +3,10 @@ const { Op } = require("sequelize");
 const asyncHandler = require("../utils/asyncHandler");
 
 const getDashboardSummary = asyncHandler(async (req, res) => {
-  const deviceWhere = {};
-  const alertWhere = {};
+  const isAdmin = req.user?.role === "admin";
+  const accessibleDeviceIds = req.accessibleDeviceIds || [];
+  const deviceWhere = isAdmin ? {} : { id: { [Op.in]: accessibleDeviceIds } };
+  const alertWhere = isAdmin ? {} : { deviceId: { [Op.in]: accessibleDeviceIds } };
 
   const [devices, latestAlerts, sensorStats, alertCounts] = await Promise.all([
     Device.findAll({ where: deviceWhere, order: [["name", "ASC"]] }),
@@ -15,7 +17,7 @@ const getDashboardSummary = asyncHandler(async (req, res) => {
       limit: 10
     }),
     SensorData.findAll({
-      where: {},
+      where: isAdmin ? {} : { deviceId: { [Op.in]: accessibleDeviceIds } },
       attributes: [
         "dataType",
         [sequelize.fn("COUNT", sequelize.col("id")), "count"],

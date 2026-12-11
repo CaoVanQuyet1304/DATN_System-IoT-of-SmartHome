@@ -6,7 +6,8 @@ const {
   checkDeviceViewPermission, 
   checkDeviceControlPermission, 
   checkDeviceConfigPermission, 
-  verifyDevicePermission 
+  verifyDevicePermission,
+  loadDevicePermissionScope
 } = require("../middlewares/devicePermission");
 const { 
   login, 
@@ -52,6 +53,7 @@ const {
   getUserDetail,
   updateUserStatus,
   updateUserRole,
+  getMyDevicePermissions,
   grantDevicePermission,
   revokeDevicePermission,
   getAuditLogs
@@ -86,8 +88,8 @@ router.use(auth());
 
 router.post("/emergency-stop", auth("admin"), emergencyStop);
 
-router.get("/dashboard/summary", getDashboardSummary);
-router.get("/devices", getDevices);
+router.get("/dashboard/summary", loadDevicePermissionScope, getDashboardSummary);
+router.get("/devices", loadDevicePermissionScope, getDevices);
 router.post("/devices", auth("admin"), validate(createDeviceSchema), createDevice);
 router.get("/devices/:id", checkDeviceViewPermission, verifyDevicePermission, getDeviceById);
 router.put("/devices/:id", auth("admin"), validate(updateDeviceSchema), updateDevice);
@@ -102,7 +104,7 @@ router.put("/devices/:id/settings", auth("admin"), updateDeviceSettings);
 router.get("/devices/:id/thresholds", checkDeviceConfigPermission, verifyDevicePermission, getDeviceThresholds);
 router.put("/devices/:id/thresholds", auth("admin"), updateDeviceThresholds);
 
-router.get("/device-groups", getDeviceGroups);
+router.get("/device-groups", loadDevicePermissionScope, getDeviceGroups);
 router.post("/device-groups", auth("admin"), createDeviceGroup);
 router.put("/device-groups/:id", auth("admin"), updateDeviceGroup);
 router.delete("/device-groups/:id", auth("admin"), deleteDeviceGroup);
@@ -116,9 +118,9 @@ router.put("/alerts/ack-all", ackAllAlerts);
 router.put("/alerts/:id/ack", ackAlert);
 router.put("/alerts/:id/resolve", resolveAlert);
 router.get("/alerts/:id", getAlertById);
-router.get("/sensor-data", getSensorData);
+router.get("/sensor-data", loadDevicePermissionScope, checkDeviceViewPermission, verifyDevicePermission, getSensorData);
 router.get("/sensor-data/:deviceId/latest", checkDeviceViewPermission, verifyDevicePermission, getLatestSensorData);
-router.post("/sensor-data", createSensorData);
+router.post("/sensor-data", auth("admin"), createSensorData);
 
 // User Management (admin only)
 router.get("/users", auth("admin"), getUsers);

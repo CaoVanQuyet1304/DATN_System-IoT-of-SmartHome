@@ -3,13 +3,14 @@ const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
 const app = require("./app");
 const env = require("./config/env");
-const { sequelize, Setting, User } = require("./models");
+const { sequelize, Setting, User, UserDevicePermission } = require("./models");
 const { initializeMqtt } = require("./services/mqttService");
 const { setSocketServer } = require("./services/socketService");
 const { initializeAutomation } = require("./services/automationService");
 const { startEmailQueueWorker } = require("./services/emailQueueService");
 const { startRetentionPolicyWorker } = require("./services/retentionPolicyService");
 const { applySystemSettings } = require("./services/systemSettingsService");
+const { DEVICE_ROOM_PREFIX } = require("./middlewares/devicePermission");
 
 async function bootstrap() {
   try {
@@ -49,9 +50,25 @@ async function bootstrap() {
 
     setSocketServer(io);
 
-    io.on("connection", (socket) => {
-      socket.join(`user:${socket.data.userId}`);
-      socket.join(socket.data.role === "admin" ? "role:admin" : "role:user");
+    io.on("connection", async (socket) => {
+      try {
+        socket.join(`user:${socket.data.userId}`);
+        if (socket.data.role === "admin") {
+          socket.join("role:admin");
+        } else {
+          const permissions = await UserDevicePermission.findAll({
+            where: { userId: socket.data.userId },
+            attributes: ["deviceId"]
+          });
+          for (const { deviceId } of permissions) {
+            socket.join(`${DEVICE_ROOM_PREFIX}${deviceId}`);
+          }
+        }
+      } catch (error) {
+        console.error("[Socket] Failed to load device permissions:", error.message);
+        socket.disconnect(true);
+        return;
+      }
       console.log(`[Socket] Client connected: ${socket.id}`);
       socket.on("disconnect", () => {
         console.log(`[Socket] Client disconnected: ${socket.id}`);
