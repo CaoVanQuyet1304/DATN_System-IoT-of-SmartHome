@@ -18,6 +18,7 @@ const handlers = {
   'device:status': [],
   'alert:new': [],
   'alert:update': [],
+  'automation:trigger': [],
   'device-command:update': [],
   'connect': [],
   'disconnect': [],
@@ -74,6 +75,10 @@ function initializeSocket() {
     
     state.socket.on('alert:update', (data) => {
       notifyHandlers('alert:update', data);
+    });
+    
+    state.socket.on('automation:trigger', (data) => {
+      notifyHandlers('automation:trigger', data);
     });
     
     state.socket.on('device-command:update', (data) => {

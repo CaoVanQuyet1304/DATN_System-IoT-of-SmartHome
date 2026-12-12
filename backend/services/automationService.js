@@ -1,5 +1,6 @@
 const cron = require("node-cron");
 const { Rule, Schedule, Device } = require("../models");
+const { emitEvent } = require("./socketService");
 
 let activeSchedules = new Map();
 const ruleConditionState = new Map();
@@ -39,6 +40,54 @@ function getInverseActionPayload(actionPayload) {
   }
 
   return null;
+}
+
+// Nhãn tiếng Việt cho hành động điều khiển để thông báo dễ đọc
+const AUTOMATION_ACTION_LABELS = {
+  turn_on: "BẬT",
+  turn_off: "TẮT",
+  open: "MỞ",
+  close: "ĐÓNG",
+  lock: "KHÓA",
+  unlock: "MỞ KHÓA"
+};
+
+function describeAutomationAction(actionPayload) {
+  const action = actionPayload && actionPayload.action;
+  const payload = actionPayload && actionPayload.payload;
+
+  if (!action) {
+    return null;
+  }
+
+  if (action === "setOutput" && payload && payload.state) {
+    return `đặt đầu ra ${payload.state}`;
+  }
+
+  return AUTOMATION_ACTION_LABELS[action] || action;
+}
+
+/**
+ * Phát thông báo thời gian thực khi luật tự động hoặc lịch trình kích hoạt thiết bị.
+ * Sự kiện được gửi tới phòng của thiết bị đích và admin để người dùng quan sát được trên web.
+ */
+function emitAutomationTrigger({ source, sourceId, sourceName, device, actionPayload }) {
+  if (!device || device.id == null) {
+    return;
+  }
+
+  emitEvent("automation:trigger", {
+    source, // "rule" | "schedule"
+    sourceId,
+    sourceName: sourceName || null,
+    deviceId: device.id,
+    deviceName: device.name || device.deviceCode || null,
+    deviceCode: device.deviceCode || null,
+    action: (actionPayload && actionPayload.action) || null,
+    actionLabel: describeAutomationAction(actionPayload),
+    actionPayload: (actionPayload && actionPayload.payload) || {},
+    triggeredAt: new Date().toISOString()
+  });
 }
 
 async function initializeAutomation() {
@@ -86,6 +135,13 @@ function registerSchedule(schedule) {
       
       console.log(`[Automation] Lịch trình "${schedule.name}" kích hoạt thiết bị ${device.deviceCode}`);
       await publishDeviceCommand(device.deviceCode, schedule.actionPayload);
+      emitAutomationTrigger({
+        source: "schedule",
+        sourceId: schedule.id,
+        sourceName: schedule.name,
+        device,
+        actionPayload: schedule.actionPayload
+      });
     } catch (error) {
       console.error(`[Automation] Lỗi thực thi lịch trình ${schedule.id}:`, error.message);
     } finally {
@@ -138,6 +194,13 @@ async function evaluateRule(rule, value, publishDeviceCommand) {
 
     console.log(`[Automation] Điều kiện luật "${rule.name}" vừa chuyển sang đúng. Gửi lệnh đến ${actionDevice.deviceCode}`);
     await publishDeviceCommand(actionDevice.deviceCode, rule.actionPayload);
+    emitAutomationTrigger({
+      source: "rule",
+      sourceId: rule.id,
+      sourceName: rule.name,
+      device: actionDevice,
+      actionPayload: rule.actionPayload
+    });
     ruleConditionState.set(ruleId, true);
 
     const updates = {

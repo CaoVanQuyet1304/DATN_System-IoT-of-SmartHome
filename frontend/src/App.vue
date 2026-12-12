@@ -18,8 +18,9 @@
 </template>
 
 <script>
-import { defineAsyncComponent } from 'vue'
-import { useToast } from './composables/useToast.js'
+import { defineAsyncComponent, onMounted, onUnmounted } from 'vue'
+import { useToast, toast } from './composables/useToast.js'
+import socketStore from './stores/socket.js'
 
 // Lazy load views for code splitting with defineAsyncComponent
 const DashboardView = defineAsyncComponent(() => import('./views/DashboardView.vue'))
@@ -40,7 +41,31 @@ export default {
   setup() {
     // Toast notifications
     const { toasts } = useToast()
-    
+
+    // Hiển thị thông báo khi luật tự động hoặc lịch trình kích hoạt thiết bị
+    function handleAutomationTrigger(event) {
+      if (!event) {
+        return
+      }
+
+      const sourceLabel = event.source === 'schedule' ? 'Lịch trình' : 'Luật tự động'
+      const sourceName = event.sourceName ? ` "${event.sourceName}"` : ''
+      const deviceLabel = event.deviceName || event.deviceCode || 'thiết bị'
+      const actionDetail = event.actionLabel ? ` (${event.actionLabel})` : ''
+
+      toast.show(`${sourceLabel}${sourceName} đã kích hoạt ${deviceLabel}${actionDetail}`, 'info', 6000)
+    }
+
+    const unsubscribes = []
+    onMounted(() => {
+      // Sự kiện phát từ backend mỗi khi luật/lịch trình thực thi lệnh điều khiển
+      unsubscribes.push(socketStore.on('automation:trigger', handleAutomationTrigger))
+    })
+    onUnmounted(() => {
+      unsubscribes.forEach(unsub => unsub?.())
+      unsubscribes.length = 0
+    })
+
     return {
       toasts
     }
