@@ -17,6 +17,9 @@ device_secrets.h
 npm-debug.log*
 coverage/
 
+# Ảnh tải lên (không commit)
+backend/uploads/
+
 # Hệ điều hành / IDE
 .DS_Store
 Thumbs.db

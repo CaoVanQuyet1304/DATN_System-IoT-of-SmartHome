@@ -334,20 +334,24 @@ const updateProfile = asyncHandler(async (req, res) => {
     });
   }
   if (body.avatar !== undefined && profile.avatar) {
-    let avatarUrl;
-    try {
-      avatarUrl = new URL(profile.avatar);
-    } catch {
-      return res.status(400).json({
-        success: false,
-        message: "Đường dẫn ảnh phải là URL http:// hoặc https:// hợp lệ."
-      });
-    }
-    if (!["http:", "https:"].includes(avatarUrl.protocol)) {
-      return res.status(400).json({
-        success: false,
-        message: "Đường dẫn ảnh chỉ được sử dụng giao thức http:// hoặc https://."
-      });
+    // Cho phép ảnh tải lên nội bộ (/uploads/...) hoặc URL http(s)
+    const isUploadedPath = /^\/uploads\/[A-Za-z0-9._/-]+$/.test(profile.avatar);
+    if (!isUploadedPath) {
+      let avatarUrl;
+      try {
+        avatarUrl = new URL(profile.avatar);
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: "Đường dẫn ảnh phải là URL http:// hoặc https:// hợp lệ."
+        });
+      }
+      if (!["http:", "https:"].includes(avatarUrl.protocol)) {
+        return res.status(400).json({
+          success: false,
+          message: "Đường dẫn ảnh chỉ được sử dụng giao thức http:// hoặc https://."
+        });
+      }
     }
   }
 

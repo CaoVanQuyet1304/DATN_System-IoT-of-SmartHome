@@ -156,10 +156,17 @@
                     <small v-if="profileErrors.phone" class="profile-field-error">{{ profileErrors.phone }}</small>
                   </div>
                   <div class="form-group floating profile-avatar-field">
-                    <label>Đường dẫn ảnh đại diện (không bắt buộc)</label>
+                    <label>Ảnh đại diện (không bắt buộc)</label>
                     <div class="input-wrapper">
                       <i class="bi bi-image"></i>
-                      <input type="url" v-model="profileForm.avatar" placeholder="https://example.com/avatar.jpg" maxlength="255" :aria-invalid="Boolean(profileErrors.avatar)" @input="clearProfileError('avatar')">
+                      <input type="text" v-model="profileForm.avatar" placeholder="Dán URL ảnh hoặc chọn ảnh từ máy" maxlength="255" :aria-invalid="Boolean(profileErrors.avatar)" @input="clearProfileError('avatar')">
+                    </div>
+                    <div class="avatar-pick-row">
+                      <button type="button" class="btn btn-secondary avatar-pick-btn" :disabled="avatarUploading" @click="triggerAvatarPick">
+                        <i class="bi bi-upload"></i>
+                        {{ avatarUploading ? 'Đang tải...' : 'Chọn ảnh từ máy' }}
+                      </button>
+                      <input ref="avatarFileInput" type="file" accept="image/*" class="hidden-file-input" @change="handleAvatarFile">
                     </div>
                     <small v-if="profileErrors.avatar" class="profile-field-error">{{ profileErrors.avatar }}</small>
                   </div>
@@ -1036,7 +1043,7 @@ export default {
     Layout
   },
   setup() {
-    const { get, post, put } = useApi();
+    const { get, post, put, uploadFile } = useApi();
     const { success, error } = useToast();
     
     const isAdmin = computed(() => authStore.isAdmin.value);
@@ -1047,6 +1054,8 @@ export default {
     const profileLoading = ref(false);
     const profileEditing = ref(false);
     const profileErrors = ref({});
+    const avatarUploading = ref(false);
+    const avatarFileInput = ref(null);
     
     const tabs = computed(() => [
       { id: 'profile', label: 'Thông tin cá nhân', icon: 'bi bi-person' },
@@ -1323,6 +1332,32 @@ export default {
       profileErrors.value = nextErrors;
     }
 
+    function triggerAvatarPick() {
+      avatarFileInput.value?.click();
+    }
+
+    async function handleAvatarFile(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      if (!profileEditing.value) {
+        error('Vui lòng bấm "Chỉnh sửa" trước khi thay đổi ảnh đại diện.');
+        event.target.value = '';
+        return;
+      }
+      avatarUploading.value = true;
+      try {
+        const response = await uploadFile('/uploads/avatar', file);
+        profileForm.value.avatar = response.data.url;
+        clearProfileError('avatar');
+        success('Tải ảnh đại diện lên thành công');
+      } catch (err) {
+        error('Tải ảnh đại diện thất bại: ' + err.message);
+      } finally {
+        avatarUploading.value = false;
+        event.target.value = '';
+      }
+    }
+
     function validateProfile() {
       const values = {
         fullName: profileForm.value.fullName.trim(),
@@ -1345,14 +1380,14 @@ export default {
       }
 
       if (values.avatar.length > 255) errors.avatar = 'Đường dẫn ảnh không được vượt quá 255 ký tự.';
-      else if (values.avatar) {
+      else if (values.avatar && !/^\/uploads\/[A-Za-z0-9._/-]+$/.test(values.avatar)) {
         try {
           const parsed = new URL(values.avatar);
           if (!['http:', 'https:'].includes(parsed.protocol)) {
             errors.avatar = 'Đường dẫn ảnh phải bắt đầu bằng http:// hoặc https://.';
           }
         } catch {
-          errors.avatar = 'Vui lòng nhập URL ảnh hợp lệ (http:// hoặc https://).';
+          errors.avatar = 'Vui lòng nhập URL ảnh hợp lệ (http:// hoặc https://) hoặc chọn ảnh từ máy.';
         }
       }
 
@@ -1939,6 +1974,10 @@ export default {
       profileLoading,
       profileEditing,
       profileErrors,
+      avatarUploading,
+      avatarFileInput,
+      triggerAvatarPick,
+      handleAvatarFile,
       formatProfileDate,
       // Password
       showPassword,
@@ -2044,6 +2083,24 @@ export default {
 
 .profile-avatar-field {
   grid-column: 1 / -1;
+}
+
+.avatar-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.avatar-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.hidden-file-input {
+  display: none;
 }
 
 .account-details {

@@ -108,9 +108,27 @@
                 <textarea v-model="form.description" rows="3" placeholder="Cảm biến nhiệt độ, độ ẩm và ánh sáng"></textarea>
               </div>
               <div class="form-group full-width">
-                <label>URL Hình ảnh</label>
+                <label>Hình ảnh thiết bị</label>
                 <div class="image-input-wrapper">
-                  <input v-model="form.imageUrl" type="text" placeholder="https://images.unsplash.com/photo-1558002038-1055907df827?w=400">
+                  <div class="image-input-row">
+                    <input v-model="form.imageUrl" type="text" placeholder="Dán URL ảnh hoặc chọn ảnh từ máy">
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-choose-image"
+                      :disabled="imageUploading"
+                      @click="triggerImagePick"
+                    >
+                      <i class="bi bi-upload"></i>
+                      {{ imageUploading ? 'Đang tải...' : 'Chọn ảnh' }}
+                    </button>
+                    <input
+                      ref="imageFileInput"
+                      type="file"
+                      accept="image/*"
+                      class="hidden-file-input"
+                      @change="handleImageFile"
+                    >
+                  </div>
                   <div v-if="form.imageUrl" class="image-preview">
                     <img :src="form.imageUrl" alt="Device preview">
                   </div>
@@ -343,6 +361,8 @@
 <script>
 import { ref, computed, watch, onMounted } from 'vue';
 import devicesStore from '../../stores/devices.js';
+import { useApi } from '../../composables/useApi.js';
+import { useToast } from '../../composables/useToast.js';
 
 export default {
   name: 'DeviceModal',
@@ -360,6 +380,11 @@ export default {
     const selectedGroupId = ref('');
     const registrationMode = ref('mqtt');
     const availableGroups = computed(() => devicesStore.groups.value);
+
+    const { uploadFile } = useApi();
+    const { success: toastSuccess, error: toastError } = useToast();
+    const imageUploading = ref(false);
+    const imageFileInput = ref(null);
     
     const defaultForm = {
       name: '',
@@ -488,6 +513,26 @@ export default {
     function formatDateTime(date) {
       if (!date) return 'N/A';
       return new Date(date).toLocaleString('vi-VN');
+    }
+
+    function triggerImagePick() {
+      imageFileInput.value?.click();
+    }
+
+    async function handleImageFile(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      imageUploading.value = true;
+      try {
+        const response = await uploadFile('/uploads/image', file);
+        form.value.imageUrl = response.data.url;
+        toastSuccess('Tải ảnh thiết bị lên thành công');
+      } catch (err) {
+        toastError('Tải ảnh thất bại: ' + err.message);
+      } finally {
+        imageUploading.value = false;
+        event.target.value = '';
+      }
     }
     
     function validateForm() {
@@ -627,6 +672,10 @@ export default {
       addSensor,
       removeSensor,
       formatDateTime,
+      imageUploading,
+      imageFileInput,
+      triggerImagePick,
+      handleImageFile,
       handleSubmit
     };
   }
@@ -917,6 +966,27 @@ form {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.image-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.image-input-row input[type="text"] {
+  flex: 1;
+}
+
+.btn-choose-image {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hidden-file-input {
+  display: none;
 }
 
 .image-preview {

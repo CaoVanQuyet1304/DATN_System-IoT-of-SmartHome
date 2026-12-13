@@ -41,6 +41,28 @@ const componentsSchema = Joi.alternatives().try(
   }).unknown(true)
 ).allow(null).optional();
 
+// imageUrl cho phép URL http(s) hoặc đường dẫn ảnh nội bộ đã tải lên (/uploads/...)
+const uploadedPathPattern = /^\/uploads\/[A-Za-z0-9._/-]+$/;
+
+const imageUrlSchema = Joi.string()
+  .trim()
+  .max(255)
+  .allow("", null)
+  .custom((value, helpers) => {
+    if (!value) return value;
+    if (uploadedPathPattern.test(value)) return value;
+    try {
+      const parsed = new URL(value);
+      if (["http:", "https:"].includes(parsed.protocol)) return value;
+    } catch (e) {
+      // không phải URL hợp lệ -> báo lỗi bên dưới
+    }
+    return helpers.error("string.uri");
+  })
+  .messages({
+    "string.uri": "{{#label}} phải là URL http(s) hoặc đường dẫn ảnh đã tải lên hệ thống"
+  });
+
 const baseSchema = {
   deviceCode: Joi.string().trim().min(3).max(50).pattern(/^[a-zA-Z0-9_-]+$/),
   name: Joi.string().trim().min(3).max(100),
@@ -48,7 +70,7 @@ const baseSchema = {
   deviceType: Joi.string()
     .valid(...DEVICE_TYPES),
   description: Joi.string().trim().max(5000).allow("", null),
-  imageUrl: Joi.string().uri().max(255).allow("", null),
+  imageUrl: imageUrlSchema,
   components: componentsSchema,
   groupIds: Joi.array().items(Joi.number().integer().positive()).unique().optional(),
   registrationMode: Joi.string().valid("mqtt", "manual").optional(),

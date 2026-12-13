@@ -59,6 +59,8 @@ const {
   getAuditLogs
 } = require("../controllers/userController");
 const { createDeviceSchema, updateDeviceSchema } = require("../validators/deviceSchemas");
+const uploadController = require("../controllers/uploadController");
+const { uploadAvatar, uploadImage, uploadErrorHandler } = require("../middlewares/upload");
 const {
   getDeviceGroups,
   createDeviceGroup,
@@ -134,9 +136,11 @@ router.post("/permissions/revoke", auth("admin"), revokeDevicePermission);
 router.get("/audit-logs", auth("admin"), getAuditLogs);
 
 // Get current user's device permissions
-router.get("/users/me/permissions", auth("user"), async (req, res) => {
-  res.json({ success: true, data: [] });
-});
+router.get("/users/me/permissions", getMyDevicePermissions);
+
+// Upload ảnh (đại diện người dùng / hình ảnh thiết bị)
+router.post("/uploads/avatar", uploadAvatar, uploadErrorHandler, uploadController.saveAvatar);
+router.post("/uploads/image", auth("admin"), uploadImage, uploadErrorHandler, uploadController.saveImage);
 
 // Admin only
 router.get("/rules", auth("admin"), getRules);

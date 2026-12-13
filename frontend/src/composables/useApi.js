@@ -71,6 +71,49 @@ export function useApi() {
     }
   }
   
+  // Tải tệp (multipart/form-data) lên server
+  async function uploadFile(endpoint, file) {
+    isLoading.value = true;
+    error.value = null;
+
+    const token = getToken();
+    if (!token) {
+      handleAuthError();
+      throw new Error('Chưa đăng nhập');
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        body: formData
+      });
+
+      if (response.status === 401) {
+        handleAuthError();
+        throw new Error('Phiên đăng nhập hết hạn');
+      }
+
+      if (response.status === 403) {
+        throw new Error('Không có quyền thực hiện thao tác này');
+      }
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data || !data.success) {
+        throw new Error((data && data.message) || `Tải tệp thất bại (${response.status})`);
+      }
+      return data;
+    } catch (err) {
+      error.value = err.message;
+      throw err;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
   // Convenience methods
   const get = (endpoint) => fetchAPI(endpoint, { method: 'GET' });
   const post = (endpoint, data) => fetchAPI(endpoint, { method: 'POST', body: data });
@@ -82,6 +125,7 @@ export function useApi() {
     isLoading,
     error,
     fetchAPI,
+    uploadFile,
     get,
     post,
     put,
