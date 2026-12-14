@@ -12,7 +12,6 @@
             <h1 class="page-title">Trung tâm điều khiển</h1>
             <p class="page-description">
               Gửi lệnh điều khiển và giám sát trạng thái thiết bị IoT.
-              Để quản lý thông tin thiết bị (thêm/sửa/xóa), vui lòng sử dụng trang Quản lý thiết bị.
             </p>
           </div>
         </div>
