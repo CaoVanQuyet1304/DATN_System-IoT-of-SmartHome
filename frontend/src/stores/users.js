@@ -168,19 +168,23 @@ async function deleteUser(userId) {
   }
 }
 
+function createAuditLogParams(page, limit, filters = {}) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  const auditFilters = typeof filters === 'string' ? { action: filters } : filters;
+  for (const [key, value] of Object.entries(auditFilters || {})) {
+    if (value !== undefined && value !== null && value !== '') {
+      params.set(key, String(value));
+    }
+  }
+  return params;
+}
+
 async function fetchAuditLogs(page = 1, limit = 50, filters = {}) {
   state.isLoading = true;
 
   try {
     const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
-    const auditFilters = typeof filters === 'string' ? { action: filters } : filters;
-    for (const [key, value] of Object.entries(auditFilters || {})) {
-      if (value !== undefined && value !== null && value !== '') {
-        params.set(key, String(value));
-      }
-    }
-
+    const params = createAuditLogParams(page, limit, filters);
     const response = await fetch(`/api/audit-logs?${params.toString()}`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
@@ -200,6 +204,41 @@ async function fetchAuditLogs(page = 1, limit = 50, filters = {}) {
       totalPages: data.data?.length ? 1 : 0
     };
     return state.auditLogs;
+  } catch (error) {
+    state.error = error.message;
+    throw error;
+  } finally {
+    state.isLoading = false;
+  }
+}
+
+async function fetchAllAuditLogs(filters = {}) {
+  state.isLoading = true;
+
+  try {
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    const params = createAuditLogParams(1, 100, filters);
+    const logs = [];
+    let totalPages = 1;
+
+    for (let page = 1; page <= totalPages; page += 1) {
+      params.set('page', String(page));
+      const response = await fetch(`/api/audit-logs?${params.toString()}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+
+      if (!response.ok) {
+        if (response.status === 401) throw new Error('Phiên đăng nhập hết hạn');
+        if (response.status === 403) throw new Error('Không có quyền xem nhật ký');
+        throw new Error('Lỗi tải nhật ký hoạt động');
+      }
+
+      const data = await response.json();
+      logs.push(...(data.data || []));
+      totalPages = data.pagination?.totalPages || 0;
+    }
+
+    return logs;
   } catch (error) {
     state.error = error.message;
     throw error;
@@ -332,6 +371,7 @@ const usersStore = {
   updateUserRole,
   deleteUser,
   fetchAuditLogs,
+  fetchAllAuditLogs,
   fetchUserDetail,
   grantDevicePermission,
   grantDeviceGroupPermission,

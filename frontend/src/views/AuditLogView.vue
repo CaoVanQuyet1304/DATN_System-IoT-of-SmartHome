@@ -655,10 +655,18 @@ export default {
       }
     }
 
-    function exportLogs() {
+    async function exportLogs() {
+      let exportRows;
+      try {
+        exportRows = await usersStore.fetchAllAuditLogs(getAuditFilters());
+      } catch (err) {
+        error(err.message || 'Không thể xuất nhật ký');
+        return;
+      }
+
       // Generate CSV
       const headers = ['Thời gian', 'Người dùng', 'Hành động', 'Loại tài nguyên', 'ID tài nguyên', 'Chi tiết', 'Địa chỉ IP'];
-      const rows = filteredLogs.value.map(log => [
+      const rows = exportRows.map(log => [
         log.createdAt,
         log.user?.fullName || 'System',
         log.action,
