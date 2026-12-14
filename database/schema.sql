@@ -450,6 +450,42 @@ END//
 DELIMITER ;
 
 -- ============================================
+-- SEED DỮ LIỆU: Mẫu lệnh điều khiển (command_templates)
+-- ============================================
+-- Thư viện mẫu lệnh dùng lại cho Rules/Schedules (chọn mẫu -> tự điền action + payload).
+-- Chỉ chèn khi bảng đang trống để tránh nhân bản khi chạy lại schema.sql.
+INSERT INTO command_templates (name, description, action, payload, device_type, is_active)
+SELECT t.name, t.description, t.action, t.payload, t.device_type, t.is_active
+FROM (
+  SELECT 'Bật đèn' AS name, 'Bật kênh đầu ra của đèn' AS description, 'setOutput' AS action, '{"channel":1,"state":"ON"}' AS payload, 'light' AS device_type, 1 AS is_active
+  UNION ALL SELECT 'Tắt đèn', 'Tắt kênh đầu ra của đèn', 'setOutput', '{"channel":1,"state":"OFF"}', 'light', 1
+  UNION ALL SELECT 'Đèn sáng 50%', 'Điều chỉnh độ sáng đèn ở mức 50%', 'setPWM', '{"channel":1,"value":50}', 'light', 1
+  UNION ALL SELECT 'Đèn màu trắng', 'Đổi màu đèn sang trắng', 'setColor', '{"color":"#ffffff"}', 'light', 1
+  UNION ALL SELECT 'Đèn chế độ tự động', 'Chuyển đèn sang chế độ tự động', 'setMode', '{"mode":"auto"}', 'light', 1
+  UNION ALL SELECT 'Bật quạt', 'Bật kênh đầu ra của quạt', 'setOutput', '{"channel":1,"state":"ON"}', 'fan', 1
+  UNION ALL SELECT 'Tắt quạt', 'Tắt kênh đầu ra của quạt', 'setOutput', '{"channel":1,"state":"OFF"}', 'fan', 1
+  UNION ALL SELECT 'Quạt tốc độ 70%', 'Đặt tốc độ quạt ở mức 70%', 'setPWM', '{"channel":1,"value":70}', 'fan', 1
+  UNION ALL SELECT 'Quạt bật xoay', 'Bật chế độ xoay của quạt', 'setOscillate', '{"enabled":true}', 'fan', 1
+  UNION ALL SELECT 'Quạt hẹn giờ 30 phút', 'Hẹn giờ tắt quạt sau 30 phút', 'setTimer', '{"minutes":30}', 'fan', 1
+  UNION ALL SELECT 'Bật ổ cắm', 'Bật kênh đầu ra của ổ cắm', 'setOutput', '{"channel":1,"state":"ON"}', 'socket', 1
+  UNION ALL SELECT 'Tắt ổ cắm', 'Tắt kênh đầu ra của ổ cắm', 'setOutput', '{"channel":1,"state":"OFF"}', 'socket', 1
+  UNION ALL SELECT 'Bật máy bơm', 'Bật kênh đầu ra của máy bơm', 'setOutput', '{"channel":1,"state":"ON"}', 'pump', 1
+  UNION ALL SELECT 'Máy bơm tốc độ 50%', 'Đặt tốc độ máy bơm ở mức 50%', 'setPWM', '{"channel":1,"value":50}', 'pump', 1
+  UNION ALL SELECT 'Mở rèm', 'Mở rèm hoàn toàn', 'open', '{}', 'blind', 1
+  UNION ALL SELECT 'Đóng rèm', 'Đóng rèm hoàn toàn', 'close', '{}', 'blind', 1
+  UNION ALL SELECT 'Rèm mở 50%', 'Đặt vị trí rèm ở mức 50%', 'setPosition', '{"position":50}', 'blind', 1
+  UNION ALL SELECT 'Mở cổng', 'Mở cổng', 'open', '{}', 'gate', 1
+  UNION ALL SELECT 'Đóng cổng', 'Đóng cổng', 'close', '{}', 'gate', 1
+  UNION ALL SELECT 'Khóa cửa', 'Khóa cửa', 'lock', '{}', 'lock', 1
+  UNION ALL SELECT 'Mở khóa cửa', 'Mở khóa cửa', 'unlock', '{}', 'lock', 1
+  UNION ALL SELECT 'Đặt nhiệt độ 26 độ C', 'Đặt nhiệt độ mục tiêu 26°C', 'setTemperature', '{"temperature":26}', 'thermostat', 1
+  UNION ALL SELECT 'Đặt độ ẩm 60%', 'Đặt độ ẩm mục tiêu 60%', 'setHumidity', '{"humidity":60}', 'dehumidifier', 1
+  UNION ALL SELECT 'Kiểm tra còi', 'Phát thử còi/loa để kiểm tra', 'test', '{}', 'sound', 1
+  UNION ALL SELECT 'Gửi lệnh hồng ngoại', 'Gửi mã lệnh hồng ngoại tùy chỉnh', 'sendIR', '{"command":""}', 'ir', 1
+) AS t
+WHERE NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM command_templates LIMIT 1) AS existing);
+
+-- ============================================
 -- GHI CHÚ SỬ DỤNG
 -- ============================================
 --

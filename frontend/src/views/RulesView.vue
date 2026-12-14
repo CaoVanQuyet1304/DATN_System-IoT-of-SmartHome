@@ -189,7 +189,17 @@
                   </option>
                 </select>
               </div>
-              
+
+              <div class="form-group">
+                <label>Mẫu lệnh (tùy chọn)</label>
+                <select v-model="selectedTemplateId" @change="applyCommandTemplate" :disabled="!selectedActionDevice">
+                  <option value="">-- Chọn mẫu lệnh --</option>
+                  <option v-for="tpl in filteredTemplates" :key="tpl.id" :value="tpl.id">
+                    {{ tpl.name }}
+                  </option>
+                </select>
+              </div>
+
               <div class="form-row">
                 <div class="form-group">
                   <label>Hành động</label>
@@ -386,6 +396,14 @@ export default {
       selectedActionDevice.value,
       form.value.actionPayload.action === "setPWM" ? "pwm" : "actuator"
     ));
+
+    const commandTemplates = ref([]);
+    const selectedTemplateId = ref('');
+    const filteredTemplates = computed(() =>
+      commandTemplates.value.filter((tpl) =>
+        actionOptions.value.some((opt) => opt.value === tpl.action)
+      )
+    );
     
     const defaultForm = {
       name: '',
@@ -489,10 +507,12 @@ export default {
     }
 
     function handleActionDeviceChange() {
+      selectedTemplateId.value = '';
       form.value.actionPayload = { action: "", payload: {} };
     }
 
     function handleActionChange() {
+      selectedTemplateId.value = '';
       const defaults = {
         setOutput: { channel: actionChannels.value[0]?.value ?? 1, state: "ON" },
         setPWM: { channel: actionChannels.value[0]?.value ?? 1, value: 0 },
@@ -504,6 +524,26 @@ export default {
         sendIR: { command: "" }
       };
       form.value.actionPayload.payload = defaults[form.value.actionPayload.action] || {};
+    }
+
+    async function fetchCommandTemplates() {
+      try {
+        const response = await get('/command-templates');
+        if (response.success) commandTemplates.value = response.data || [];
+      } catch (err) {
+        // Không chặn giao diện nếu tải mẫu lệnh thất bại
+      }
+    }
+
+    function applyCommandTemplate() {
+      const template = commandTemplates.value.find(
+        (tpl) => String(tpl.id) === String(selectedTemplateId.value)
+      );
+      if (!template) return;
+      const payload = typeof template.payload === 'string'
+        ? JSON.parse(template.payload)
+        : { ...(template.payload || {}) };
+      form.value.actionPayload = { action: template.action, payload };
     }
     
     async function saveRule() {
@@ -614,7 +654,7 @@ export default {
     }
     
     onMounted(async () => {
-      await Promise.all([fetchRules(), fetchDevices()]);
+      await Promise.all([fetchRules(), fetchDevices(), fetchCommandTemplates()]);
     });
     
     return {
@@ -641,6 +681,10 @@ export default {
       closeModal,
       handleActionDeviceChange,
       handleActionChange,
+      commandTemplates,
+      selectedTemplateId,
+      filteredTemplates,
+      applyCommandTemplate,
       saveRule,
       toggleRuleStatus,
       confirmDelete,

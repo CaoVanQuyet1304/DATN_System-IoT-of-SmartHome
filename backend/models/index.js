@@ -14,6 +14,7 @@ const defineUserDevicePermission = require("./userDevicePermission");
 const defineDeviceGroup = require("./deviceGroup");
 const defineDeviceGroupMember = require("./deviceGroupMember");
 const defineRevokedDevice = require("./revokedDevice");
+const defineCommandTemplate = require("./commandTemplate");
 
 const Device = defineDevice(sequelize);
 const SensorData = defineSensorData(sequelize);
@@ -30,6 +31,7 @@ const UserDevicePermission = defineUserDevicePermission(sequelize);
 const DeviceGroup = defineDeviceGroup(sequelize);
 const DeviceGroupMember = defineDeviceGroupMember(sequelize);
 const RevokedDevice = defineRevokedDevice(sequelize);
+const CommandTemplate = defineCommandTemplate(sequelize);
 
 // Relationships
 Device.hasMany(SensorData, { foreignKey: "deviceId", as: "sensorData" });
@@ -97,5 +99,6 @@ module.exports = {
   UserDevicePermission,
   DeviceGroup,
   DeviceGroupMember,
-  RevokedDevice
+  RevokedDevice,
+  CommandTemplate
 };

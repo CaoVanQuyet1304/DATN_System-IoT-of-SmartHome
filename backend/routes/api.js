@@ -33,6 +33,7 @@ const { getDashboardSummary } = require("../controllers/dashboardController");
 const { getSensorData, getLatestSensorData, getDeviceSensorSummary, createSensorData } = require("../controllers/sensorDataController");
 const { getRules, createRule, deleteRule, updateRule } = require("../controllers/ruleController");
 const { getSchedules, createSchedule, deleteSchedule, updateSchedule } = require("../controllers/scheduleController");
+const { getCommandTemplates } = require("../controllers/commandTemplateController");
 const {
   getSettings,
   updateSettings,
@@ -141,6 +142,9 @@ router.get("/users/me/permissions", getMyDevicePermissions);
 // Upload ảnh (đại diện người dùng / hình ảnh thiết bị)
 router.post("/uploads/avatar", uploadAvatar, uploadErrorHandler, uploadController.saveAvatar);
 router.post("/uploads/image", auth("admin"), uploadImage, uploadErrorHandler, uploadController.saveImage);
+
+// Mẫu lệnh điều khiển (thư viện dùng lại cho Rules/Schedules)
+router.get("/command-templates", auth(), getCommandTemplates);
 
 // Admin only
 router.get("/rules", auth("admin"), getRules);
