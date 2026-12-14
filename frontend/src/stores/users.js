@@ -15,7 +15,8 @@ const state = reactive({
   auditPagination: {
     page: 1,
     limit: 50,
-    total: 0
+    total: 0,
+    totalPages: 0
   }
 });
 
@@ -167,25 +168,37 @@ async function deleteUser(userId) {
   }
 }
 
-async function fetchAuditLogs(page = 1, limit = 50, action = null) {
+async function fetchAuditLogs(page = 1, limit = 50, filters = {}) {
   state.isLoading = true;
 
   try {
     const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-    let url = `/api/audit-logs?page=${page}&limit=${limit}`;
-    if (action) url += `&action=${action}`;
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    const auditFilters = typeof filters === 'string' ? { action: filters } : filters;
+    for (const [key, value] of Object.entries(auditFilters || {})) {
+      if (value !== undefined && value !== null && value !== '') {
+        params.set(key, String(value));
+      }
+    }
 
-    const response = await fetch(url, {
+    const response = await fetch(`/api/audit-logs?${params.toString()}`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
 
     if (!response.ok) {
-      throw new Error('Lỗi tải audit logs');
+      if (response.status === 401) throw new Error('Phiên đăng nhập hết hạn');
+      if (response.status === 403) throw new Error('Không có quyền xem nhật ký');
+      throw new Error('Lỗi tải nhật ký hoạt động');
     }
 
     const data = await response.json();
     state.auditLogs = data.data || [];
-    state.auditPagination = data.pagination || { page, limit, total: data.data?.length || 0 };
+    state.auditPagination = data.pagination || {
+      page,
+      limit,
+      total: data.data?.length || 0,
+      totalPages: data.data?.length ? 1 : 0
+    };
     return state.auditLogs;
   } catch (error) {
     state.error = error.message;

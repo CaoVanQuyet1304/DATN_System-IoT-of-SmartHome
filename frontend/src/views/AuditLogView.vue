@@ -169,7 +169,7 @@
         <div class="table-header">
           <div class="table-title">DANH SÁCH NHẬT KÝ</div>
           <div class="table-meta">
-            <span class="entries-count">{{ filteredLogs.length }} bản ghi được tìm thấy</span>
+            <span class="entries-count">{{ totalLogCount }} bản ghi được tìm thấy</span>
             <div class="view-toggle">
               <button 
                 class="btn-toggle" 
@@ -291,13 +291,13 @@
         <!-- Pagination -->
         <div class="pagination">
           <span class="pagination-info">
-            Hiển thị {{ paginationStart }} - {{ paginationEnd }} của {{ filteredLogs.length }} bản ghi
+            Hiển thị {{ paginationStart }} - {{ paginationEnd }} của {{ totalLogCount }} bản ghi
           </span>
           <div class="pagination-controls">
             <button 
               class="btn-page" 
-              :disabled="currentPage === 1"
-              @click="currentPage--"
+              :disabled="currentPage <= 1 || isLoading"
+              @click="goToPage(currentPage - 1)"
             >
               <i class="bi bi-chevron-left"></i>
             </button>
@@ -306,21 +306,22 @@
               :key="page"
               class="btn-page"
               :class="{ active: page === currentPage }"
-              @click="currentPage = page"
+              :disabled="isLoading"
+              @click="goToPage(page)"
             >
               {{ page }}
             </button>
             <button 
               class="btn-page" 
-              :disabled="currentPage === totalPages"
-              @click="currentPage++"
+              :disabled="currentPage >= totalPages || isLoading"
+              @click="goToPage(currentPage + 1)"
             >
               <i class="bi bi-chevron-right"></i>
             </button>
           </div>
           <div class="items-per-page">
             <label>Bản ghi mỗi trang:</label>
-            <select v-model="itemsPerPage" @change="currentPage = 1">
+            <select v-model="itemsPerPage" @change="handlePageSizeChange">
               <option :value="20">20</option>
               <option :value="50">50</option>
               <option :value="100">100</option>
@@ -333,7 +334,7 @@
 </template>
 
 <script>
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import Layout from '../components/Layout/Layout.vue';
 import usersStore from '../stores/users.js';
 import { useToast } from '../composables/useToast.js';
@@ -365,7 +366,9 @@ export default {
     });
 
     // Stats computed from real data
-    const totalEvents = computed(() => usersStore.allAuditLogs.value.length);
+    const auditPagination = computed(() => usersStore.auditPagination.value);
+    const totalLogCount = computed(() => auditPagination.value.total || 0);
+    const totalEvents = totalLogCount;
     const eventsChange = ref(0); // Will be calculated from API if available
     const securityEvents = computed(() => 
       usersStore.allAuditLogs.value.filter(l => 
@@ -393,46 +396,18 @@ export default {
     const logs = computed(() => usersStore.allAuditLogs.value);
     const usersList = computed(() => usersStore.allUsers.value);
     
-    const filteredLogs = computed(() => {
-      let result = logs.value;
-      
-      if (filters.value.actionType) {
-        result = result.filter(l => l.action === filters.value.actionType);
-      }
-      
-      if (filters.value.userId) {
-        result = result.filter(l => l.userId === parseInt(filters.value.userId));
-      }
-      
-      if (filters.value.dateFrom) {
-        const from = new Date(filters.value.dateFrom);
-        result = result.filter(l => new Date(l.createdAt) >= from);
-      }
-      
-      if (filters.value.dateTo) {
-        const to = new Date(filters.value.dateTo);
-        result = result.filter(l => new Date(l.createdAt) <= to);
-      }
-      
-      return result;
-    });
+    const filteredLogs = logs;
     
-    const paginatedLogs = computed(() => {
-      const start = (currentPage.value - 1) * itemsPerPage.value;
-      const end = start + itemsPerPage.value;
-      return filteredLogs.value.slice(start, end);
-    });
+    const paginatedLogs = logs;
     
-    const totalPages = computed(() => 
-      Math.ceil(filteredLogs.value.length / itemsPerPage.value)
-    );
+    const totalPages = computed(() => auditPagination.value.totalPages || 0);
     
     const paginationStart = computed(() => 
-      (currentPage.value - 1) * itemsPerPage.value + 1
+      totalLogCount.value === 0 ? 0 : (currentPage.value - 1) * itemsPerPage.value + 1
     );
     
     const paginationEnd = computed(() => 
-      Math.min(currentPage.value * itemsPerPage.value, filteredLogs.value.length)
+      Math.min(currentPage.value * itemsPerPage.value, totalLogCount.value)
     );
     
     const visiblePages = computed(() => {
@@ -629,17 +604,54 @@ export default {
       return labels[action] || 'THÔNG TIN';
     }
 
-    function applyFilters() {
+    function getAuditFilters() {
+      return {
+        action: filters.value.actionType,
+        userId: filters.value.userId,
+        dateFrom: filters.value.dateFrom,
+        dateTo: filters.value.dateTo
+      };
+    }
+
+    async function loadAuditPage(page = currentPage.value) {
+      await usersStore.fetchAuditLogs(page, itemsPerPage.value, getAuditFilters());
+      currentPage.value = usersStore.auditPagination.value.page || page;
+    }
+
+    async function goToPage(page) {
+      if (page < 1 || page > totalPages.value || page === currentPage.value) return;
+      try {
+        await loadAuditPage(page);
+      } catch (err) {
+        error(err.message || 'Không thể tải trang nhật ký');
+      }
+    }
+
+    async function handlePageSizeChange() {
       currentPage.value = 1;
-      success('Đã áp dụng bộ lọc');
+      try {
+        await loadAuditPage(1);
+      } catch (err) {
+        error(err.message || 'Không thể tải nhật ký');
+      }
+    }
+
+    async function applyFilters() {
+      currentPage.value = 1;
+      try {
+        await loadAuditPage(1);
+        success('Đã áp dụng bộ lọc');
+      } catch (err) {
+        error(err.message || 'Không thể áp dụng bộ lọc');
+      }
     }
 
     async function refreshLogs() {
       try {
-        await usersStore.fetchAuditLogs();
+        await loadAuditPage(currentPage.value);
         success('Đã làm mới nhật ký');
       } catch (err) {
-        error('Không thể làm mới nhật ký');
+        error(err.message || 'Không thể làm mới nhật ký');
       }
     }
 
@@ -670,16 +682,11 @@ export default {
     // Lifecycle
     onMounted(async () => {
       try {
-        await usersStore.fetchAuditLogs();
+        await loadAuditPage(1);
         await usersStore.fetchUsers();
       } catch (err) {
         error('Không thể tải nhật ký kiểm tra');
       }
-    });
-
-    // Watch for pagination reset
-    watch(filteredLogs, () => {
-      currentPage.value = 1;
     });
 
     return {
@@ -705,6 +712,7 @@ export default {
       groupedLogs,
       usersList,
       totalPages,
+      totalLogCount,
       paginationStart,
       paginationEnd,
       visiblePages,
@@ -719,7 +727,9 @@ export default {
       getSeverityLabel,
       applyFilters,
       refreshLogs,
-      exportLogs
+      exportLogs,
+      goToPage,
+      handlePageSizeChange
     };
   }
 };

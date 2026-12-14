@@ -319,26 +319,73 @@ const getAuditLogs = asyncHandler(async (req, res) => {
     throw ErrorTypes.Forbidden();
   }
 
-  const limit = Number(req.query.limit || 50);
-  const page = Number(req.query.page || 1);
-  const offset = (page - 1) * limit;
-  const action = req.query.action;
+  const requestedPage = Number(req.query.page || 1);
+  const requestedLimit = Number(req.query.limit || 50);
+  if (!Number.isSafeInteger(requestedPage) || requestedPage < 1) {
+    throw ErrorTypes.BadRequest("Số trang không hợp lệ");
+  }
+  if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1) {
+    throw ErrorTypes.BadRequest("Số bản ghi mỗi trang không hợp lệ");
+  }
+
+  const limit = Math.min(requestedLimit, 100);
 
   const where = {};
-  if (action) where.action = action;
+  if (typeof req.query.action === "string" && req.query.action.trim()) {
+    where.action = req.query.action.trim();
+  }
+  if (req.query.userId !== undefined && req.query.userId !== "") {
+    const userId = Number(req.query.userId);
+    if (!Number.isSafeInteger(userId) || userId < 1) {
+      throw ErrorTypes.BadRequest("Người dùng không hợp lệ");
+    }
+    where.userId = userId;
+  }
 
-  const { count, rows } = await AuditLog.findAndCountAll({
+  const createdAt = {};
+  for (const [queryKey, operator, roundEndOfMinute] of [
+    ["dateFrom", Op.gte, false],
+    ["dateTo", Op.lte, true]
+  ]) {
+    const value = req.query[queryKey];
+    if (value === undefined || value === "") continue;
+    if (typeof value !== "string") {
+      throw ErrorTypes.BadRequest("Khoảng thời gian không hợp lệ");
+    }
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      throw ErrorTypes.BadRequest("Khoảng thời gian không hợp lệ");
+    }
+    if (roundEndOfMinute && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
+      date.setSeconds(59, 999);
+    }
+    createdAt[operator] = date;
+  }
+  if (createdAt[Op.gte] && createdAt[Op.lte] && createdAt[Op.gte] > createdAt[Op.lte]) {
+    throw ErrorTypes.BadRequest("Ngày bắt đầu phải trước ngày kết thúc");
+  }
+  if (createdAt[Op.gte] || createdAt[Op.lte]) {
+    where.createdAt = createdAt;
+  }
+
+  const count = await AuditLog.count({ where });
+  const totalPages = Math.ceil(count / limit);
+  const page = totalPages === 0 ? 1 : Math.min(requestedPage, totalPages);
+  const offset = (page - 1) * limit;
+
+  const rows = await AuditLog.findAll({
     where,
     include: [{ model: User, as: "user", attributes: { exclude: ["password"] } }],
     limit,
     offset,
-    order: [["createdAt", "DESC"]]
+    order: [["createdAt", "DESC"], ["id", "DESC"]]
   });
 
   res.json({
     success: true,
     data: rows,
-    pagination: { page, limit, total: count }
+    pagination: { page, limit, total: count, totalPages }
   });
 });
 
