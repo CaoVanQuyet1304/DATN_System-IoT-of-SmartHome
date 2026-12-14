@@ -66,10 +66,30 @@ const deleteUser = asyncHandler(async (req, res) => {
   const user = await User.findByPk(id);
   if (!user) throw ErrorTypes.NotFound("Người dùng");
 
-  // Soft delete: deactivate thay vì xóa vật lý để giữ audit logs
-  await user.update({ isActive: false });
+  // Xóa vĩnh viễn khỏi database.
+  // Ràng buộc DB: audit_logs.user_id -> SET NULL (giữ lại nhật ký),
+  // user_device_permissions & notification_settings -> CASCADE (xóa kèm theo).
+  const deleted = { email: user.email, fullName: user.fullName, role: user.role };
+  await user.destroy();
 
-  res.json({ success: true, message: "Đã vô hiệu hóa người dùng" });
+  // Ngắt kết nối realtime của người dùng vừa xóa (nếu đang online)
+  await refreshConnectedUser(Number(id));
+
+  // Audit log
+  try {
+    await AuditLog.create({
+      userId: req.user.id,
+      action: "user_deleted",
+      resourceType: "user",
+      resourceId: String(id),
+      details: deleted,
+      ipAddress: req.ip
+    });
+  } catch (err) {
+    console.error("[AuditLog] Error creating user_deleted log:", err.message);
+  }
+
+  res.json({ success: true, message: "Đã xóa người dùng" });
 });
 
 /**

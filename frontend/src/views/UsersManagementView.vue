@@ -672,6 +672,7 @@ export default {
       const classes = {
         'user_activated': 'indicator-success',
         'user_deactivated': 'indicator-danger',
+        'user_deleted': 'indicator-danger',
         'user_role_changed': 'indicator-warning',
         'permission_granted': 'indicator-info',
         'permission_revoked': 'indicator-warning'
@@ -683,6 +684,7 @@ export default {
       const messages = {
         'user_activated': `Đã kích hoạt: ${log.user?.fullName || 'Không xác định'}`,
         'user_deactivated': `Đã vô hiệu hóa: ${log.user?.fullName || 'Không xác định'}`,
+        'user_deleted': `Đã xóa người dùng: ${log.details?.fullName || 'Không xác định'}`,
         'user_role_changed': `Thay đổi vai trò: ${log.user?.fullName || 'Không xác định'}`,
         'permission_granted': `Cấp quyền cho: ${log.user?.fullName || 'Không xác định'}`,
         'permission_revoked': `Thu hồi quyền từ: ${log.user?.fullName || 'Không xác định'}`
