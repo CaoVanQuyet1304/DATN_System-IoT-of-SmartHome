@@ -62,8 +62,8 @@ const getSensorData = asyncHandler(async (req, res) => {
     if (toDate)   where.receivedAt[Op.lte] = toDate;
   }
 
-  // Average sensor readings into 10-second samples before preserving sustained
-  // value changes as separate chart points inside each display bucket.
+  // Gom dữ liệu thô thành mẫu 10 giây. Với các chỉ số có thể tăng vọt rồi giảm
+  // ngay (gas, smoke) thì lấy MAX để giữ lại đỉnh, các chỉ số còn lại lấy AVG.
   const startMs = (fromDate || toDate).getTime();
   const endMs   = (toDate || new Date()).getTime();
   const bucketSeconds = Math.max(1, Math.ceil((endMs - startMs) / 1000 / points));
@@ -89,7 +89,10 @@ const getSensorData = asyncHandler(async (req, res) => {
       data_type AS dataType,
       MAX(unit) AS unit,
       FLOOR(UNIX_TIMESTAMP(received_at) / :microBucketSeconds) * :microBucketSeconds AS timestamp,
-      AVG(data_value) AS dataValue,
+      CASE WHEN data_type IN ('gas', 'smoke')
+        THEN MAX(data_value)
+        ELSE AVG(data_value)
+      END AS dataValue,
       COUNT(*) AS sampleCount
     FROM sensor_data
     WHERE ${filters.join(" AND ")}

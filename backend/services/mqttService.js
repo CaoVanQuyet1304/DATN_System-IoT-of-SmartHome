@@ -15,6 +15,68 @@ const { deriveDeviceToken } = require("../utils/deviceEnrollment");
 let mqttClient;
 let timeoutSweepStarted = false;
 
+const DEADLOCK_ERRNO = 1213;
+const DEADLOCK_MAX_RETRIES = 3;
+const DEADLOCK_RETRY_DELAY_MS = 50;
+
+// Hàng đợi xử lý tuần tự theo từng thiết bị. Các bản tin MQTT của cùng một deviceCode
+// phải chạy lần lượt vì nếu chồng lấn sẽ chèn sensor_data đồng thời cho cùng device_id,
+// gây deadlock: khóa ngoại lấy S-lock trên row devices còn trigger
+// trg_update_device_on_sensor_data lại đòi X-lock trên chính row đó.
+const deviceMessageChains = new Map();
+
+function getDeviceCodeFromTopic(topic) {
+  const topicParts = String(topic).split("/");
+  return topicParts[topicParts.length - 2] || null;
+}
+
+function enqueueDeviceMessage(deviceCode, task) {
+  const previous = deviceMessageChains.get(deviceCode) || Promise.resolve();
+  // Dù bản tin trước thành công hay lỗi, bản tin sau vẫn phải được chạy tiếp.
+  const current = previous.then(task, task);
+  deviceMessageChains.set(deviceCode, current);
+
+  const cleanup = () => {
+    if (deviceMessageChains.get(deviceCode) === current) {
+      deviceMessageChains.delete(deviceCode);
+    }
+  };
+  current.then(cleanup, cleanup);
+
+  return current;
+}
+
+function isDeadlockError(error) {
+  if (!error) {
+    return false;
+  }
+  const errno = error.parent?.errno ?? error.original?.errno;
+  if (errno === DEADLOCK_ERRNO) {
+    return true;
+  }
+  const code = error.parent?.code ?? error.original?.code;
+  if (code === "ER_LOCK_DEADLOCK") {
+    return true;
+  }
+  return /deadlock found|er_lock_deadlock/i.test(error.message || "");
+}
+
+// MySQL khuyến nghị thử lại khi gặp deadlock (lỗi 1213) thay vì bỏ luôn bản tin.
+async function withDeadlockRetry(operation, label = "thao tác") {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isDeadlockError(error) || attempt >= DEADLOCK_MAX_RETRIES) {
+        throw error;
+      }
+      const delay = DEADLOCK_RETRY_DELAY_MS * (attempt + 1);
+      console.warn(`[MQTT] Deadlock khi ${label}, thử lại lần ${attempt + 1}/${DEADLOCK_MAX_RETRIES} sau ${delay}ms`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
+
 const telemetrySchema = Joi.object({
   deviceCode: Joi.string().required(),
   timestamp: Joi.alternatives().try(
@@ -269,13 +331,17 @@ async function handleTelemetryMessage(deviceCode, payload) {
   const sensorRecords = [];
   for (const key of sensorKeys) {
     const normalizedKey = SENSOR_KEY_MAP[key] || key;
-    const record = await SensorData.create({
-      deviceId: device.id,
-      dataType: normalizedKey,
-      dataValue: validatedPayload[key],
-      unit: sensorMetaMap?.[key]?.unit ?? null,
-      receivedAt
-    });
+    // Bọc retry khi deadlock: nếu câu INSERT bị rollback, thử lại không tạo bản ghi trùng.
+    const record = await withDeadlockRetry(
+      () => SensorData.create({
+        deviceId: device.id,
+        dataType: normalizedKey,
+        dataValue: validatedPayload[key],
+        unit: sensorMetaMap?.[key]?.unit ?? null,
+        receivedAt
+      }),
+      `ghi dữ liệu cảm biến ${normalizedKey}`
+    );
     sensorRecords.push(record);
 
     await checkRules(device.id, normalizedKey, validatedPayload[key]);
@@ -471,12 +537,15 @@ async function initializeMqtt() {
     mqttClient.subscribe(getTopic("devices/+/acks"), subscribeOptions);
   });
 
-  mqttClient.on("message", async (topic, message, packet) => {
-    try {
-      await routeIncomingMessage(topic, message, packet);
-    } catch (error) {
+  mqttClient.on("message", (topic, message, packet) => {
+    const deviceCode = getDeviceCodeFromTopic(topic);
+    const task = () => routeIncomingMessage(topic, message, packet);
+    // Xử lý tuần tự theo thiết bị để các bản tin cùng deviceCode không chạy chồng lấn.
+    const run = deviceCode ? enqueueDeviceMessage(deviceCode, task) : task();
+
+    run.catch((error) => {
       console.error("[MQTT] Lỗi xử lý tin nhắn:", error.message);
-    }
+    });
   });
 
   mqttClient.on("error", (error) => {

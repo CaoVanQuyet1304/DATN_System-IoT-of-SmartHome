@@ -58,4 +58,47 @@ describe("sensor chart downsampling", () => {
     expect(points[0].dataValue).toBeCloseTo(34 / 3);
     expect(points[0].sampleCount).toBe(3);
   });
+
+  test("keeps stable gas zero readings at zero instead of spreading averages", () => {
+    const points = downsampleSensorRows(createRows([0, 0, 0], {
+      dataType: "gas",
+      sampleCounts: [2, 3, 4]
+    }), 300);
+
+    expect(points).toHaveLength(1);
+    expect(points[0].dataValue).toBe(0);
+    expect(points[0].sampleCount).toBe(9);
+  });
+
+  test("uses the gas peak instead of averaging positive ADC readings with zero baseline", () => {
+    const points = downsampleSensorRows(createRows([0, 120, 0, 180, 0], {
+      dataType: "gas",
+      sampleCounts: [5, 1, 5, 1, 5]
+    }), 300);
+
+    expect(points).toHaveLength(1);
+    expect(points[0].dataValue).toBe(180);
+  });
+
+  test("keeps the smoke peak so a transient spike is not averaged away", () => {
+    const points = downsampleSensorRows(createRows([120, 125, 600, 130, 120], {
+      dataType: "smoke",
+      sampleCounts: [2, 2, 1, 2, 2]
+    }), 300);
+
+    expect(points).toHaveLength(1);
+    expect(points[0].dataValue).toBe(600);
+    expect(points[0].sampleCount).toBe(9);
+  });
+
+  test("keeps the smoke baseline at zero when there is no reading above zero", () => {
+    const points = downsampleSensorRows(createRows([0, 0, 0], {
+      dataType: "smoke",
+      sampleCounts: [2, 3, 4]
+    }), 300);
+
+    expect(points).toHaveLength(1);
+    expect(points[0].dataValue).toBe(0);
+    expect(points[0].sampleCount).toBe(9);
+  });
 });

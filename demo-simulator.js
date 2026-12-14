@@ -12,6 +12,12 @@ const sensorValues = {
   lux: 320,
   motion: 0
 };
+const sensorBounds = {
+  temperature: [18, 35],
+  humidity: [30, 80],
+  lux: [0, 10000],
+  motion: [0, 1]
+};
 const actuatorState = {
   status: "OFF",
   brightness: 0,
@@ -30,8 +36,8 @@ const devices = [
     deviceType: "sensor_node",
     components: {
       sensors: {
-        temperature: { sensorType: "temperature", unit: "°C", min: 10, max: 50, precision: 1 },
-        humidity: { sensorType: "humidity", unit: "%", min: 0, max: 100, precision: 1 },
+        temperature: { sensorType: "temperature", unit: "°C", min: 18, max: 35, precision: 1 },
+        humidity: { sensorType: "humidity", unit: "%", min: 30, max: 80, precision: 1 },
         lux: { sensorType: "lux", unit: "lux", min: 0, max: 10000, precision: 0 },
         motion: { sensorType: "motion", unit: null, min: 0, max: 1, precision: 0 }
       }
@@ -229,26 +235,24 @@ function setSensorValue(key, rawValue) {
     return;
   }
 
-  const bounds = {
-    temperature: [10, 50],
-    humidity: [0, 100],
-    lux: [0, 10000],
-    motion: [0, 1]
-  }[key];
+  const bounds = sensorBounds[key];
   if (!bounds || value < bounds[0] || value > bounds[1]) {
-    console.log("[DEMO] Hợp lệ: temp 10-50, humidity 0-100, lux 0-10000, motion 0 hoặc 1.");
-    return;
+    console.log("[DEMO] Hợp lệ: temp 18-35 °C, humidity 30-80 %, lux 0-10000, motion 0 hoặc 1.");
+    return false;
   }
 
   sensorValues[key] = key === "motion" || key === "lux" ? Math.round(value) : value;
-  publishTelemetry(sensorClient);
+  if (sensorClient) {
+    publishTelemetry(sensorClient);
+  }
+  return true;
 }
 
 function showHelp() {
   console.log([
     "[DEMO] Lệnh terminal:",
-    "  temp 35       đặt nhiệt độ cảm biến (10-50 °C)",
-    "  humidity 70   đặt độ ẩm (0-100 %)",
+    "  temp 28       đặt nhiệt độ cảm biến (18-35 °C)",
+    "  humidity 60   đặt độ ẩm (30-80 %)",
     "  lux 800       đặt ánh sáng (0-10000 lux)",
     "  motion 1      có chuyển động (0 hoặc 1)",
     "  state         xem dữ liệu cảm biến và trạng thái đèn",
@@ -335,4 +339,4 @@ if (require.main === module) {
   startSimulator();
 }
 
-module.exports = { applyCommand, actuatorState, sensorValues };
+module.exports = { applyCommand, actuatorState, sensorValues, sensorBounds, setSensorValue };

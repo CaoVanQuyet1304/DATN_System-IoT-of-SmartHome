@@ -36,7 +36,41 @@ function clusterMean(cluster) {
   return cluster.valueSum / cluster.sampleCount;
 }
 
-function summarizeBucket(samples, changeThreshold, preserveChanges) {
+function summarizePeakBucket(samples, dataType) {
+  const changeThreshold = getChangeThreshold(dataType);
+  const positiveSamples = samples.filter((sample) => sample.dataValue > 0);
+  if (positiveSamples.length === 0) {
+    const zeroAverage = { valueSum: 0, timeSum: 0, sampleCount: 0 };
+    samples.forEach((sample) => addToCluster(zeroAverage, sample));
+    return [{
+      dataValue: 0,
+      receivedAt: zeroAverage.timeSum / zeroAverage.sampleCount,
+      sampleCount: zeroAverage.sampleCount,
+      clusterIndex: 0,
+      changeThreshold
+    }];
+  }
+
+  const peak = positiveSamples.reduce((highest, sample) =>
+    sample.dataValue > highest.dataValue ? sample : highest
+  );
+  return [{
+    dataValue: peak.dataValue,
+    receivedAt: peak.timestamp,
+    sampleCount: positiveSamples.reduce((sum, sample) => sum + sample.sampleCount, 0),
+    clusterIndex: 0,
+    changeThreshold
+  }];
+}
+
+// Gas và smoke là các chỉ số có thể tăng vọt rồi giảm ngay, nên mỗi bucket chỉ
+// giữ DUY NHẤT một điểm là giá trị đỉnh để không làm mất sự kiện vượt ngưỡng.
+const PEAK_PRESERVING_TYPES = new Set(["gas", "smoke"]);
+
+function summarizeBucket(samples, changeThreshold, preserveChanges, dataType) {
+  if (PEAK_PRESERVING_TYPES.has(dataType)) {
+    return summarizePeakBucket(samples, dataType);
+  }
   if (!preserveChanges) {
     const average = { valueSum: 0, timeSum: 0, sampleCount: 0 };
     samples.forEach((sample) => addToCluster(average, sample));
@@ -148,7 +182,8 @@ function downsampleSensorRows(rows, bucketSeconds, { preserveChanges = true } = 
     return summarizeBucket(
       bucket.samples,
       getChangeThreshold(bucket.dataType),
-      preserveChanges
+      preserveChanges,
+      bucket.dataType
     ).map((summary) => ({
       deviceId: bucket.deviceId,
       dataType: bucket.dataType,

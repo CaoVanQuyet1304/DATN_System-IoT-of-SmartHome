@@ -13,7 +13,12 @@ const profiles = [
     description: "Trung tâm cảm biến chính cho phòng khách.",
     imageUrl: "https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=300",
     components: ["ESP32", "DHT22", "BH1750", "PIR"],
-    sensors: { temperature: { base: 32, var: 3 }, humidity: { base: 45, var: 10 }, lux: { base: 400, var: 100 }, motion: { base: 0, var: 1, type: 'binary' } }
+    sensors: {
+      temperature: { base: 26, var: 2, precision: 1 },
+      humidity: { base: 62, var: 8, precision: 1 },
+      lux: { base: 350, var: 150, unit: "lux", precision: 0 },
+      motion: { base: 0, var: 1, type: "binary" }
+    }
   },
   {
     deviceCode: "MULTI-02",
@@ -22,7 +27,11 @@ const profiles = [
     description: "Giám sát môi trường phòng ngủ chính.",
     imageUrl: "https://images.unsplash.com/photo-1540518614846-7eded433c457?auto=format&fit=crop&w=300",
     components: ["ESP32", "DHT11", "MQ-135"],
-    sensors: { temperature: { base: 24, var: 1 }, humidity: { base: 55, var: 5 }, co2: { base: 450, var: 50 } }
+    sensors: {
+      temperature: { base: 24, var: 1, precision: 1 },
+      humidity: { base: 58, var: 6, precision: 1 },
+      co2: { base: 650, var: 100, unit: "ppm", precision: 0 }
+    }
   },
   {
     deviceCode: "SENSOR-01",
@@ -31,7 +40,11 @@ const profiles = [
     description: "Cảm biến nhiệt độ, độ ẩm, ánh sáng cho phòng khách.",
     imageUrl: "https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=300",
     components: ["DHT22", "BH1750"],
-    sensors: { temperature: { base: 28, var: 2 }, humidity: { base: 60, var: 10 }, lux: { base: 300, var: 100 } }
+    sensors: {
+      temperature: { base: 26, var: 2, precision: 1 },
+      humidity: { base: 60, var: 8, precision: 1 },
+      lux: { base: 400, var: 150, unit: "lux", precision: 0 }
+    }
   },
   {
     deviceCode: "SENSOR-02",
@@ -40,7 +53,11 @@ const profiles = [
     description: "Cảm biến nhiệt độ, độ ẩm, CO2 cho phòng ngủ.",
     imageUrl: "https://images.unsplash.com/photo-1540518614846-7eded433c457?auto=format&fit=crop&w=300",
     components: ["DHT11", "MQ-135"],
-    sensors: { temperature: { base: 24, var: 1 }, humidity: { base: 55, var: 5 }, co2: { base: 450, var: 50 } }
+    sensors: {
+      temperature: { base: 24, var: 1, precision: 1 },
+      humidity: { base: 56, var: 5, precision: 1 },
+      co2: { base: 650, var: 100, unit: "ppm", precision: 0 }
+    }
   },
   {
     deviceCode: "SENSOR-03",
@@ -49,7 +66,12 @@ const profiles = [
     description: "Cảm biến khói, gas, nhiệt độ cho nhà bếp.",
     imageUrl: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=300",
     components: ["DHT22", "MQ-2", "MQ-7"],
-    sensors: { temperature: { base: 30, var: 3 }, smoke: { base: 10, var: 5 }, gas: { base: 5, var: 2 } }
+    sensors: {
+      temperature: { base: 28, var: 3, precision: 1 },
+      // Nền "không khí sạch" thấp; thỉnh thoảng vọt cao (rò rỉ gas / khói) qua spikeChance.
+      smoke: { base: 15, var: 10, unit: "ppm", min: 0, max: 2000, precision: 0, spikeChance: 0.08, spikeBase: 500, spikeVar: 200 },
+      gas: { base: 40, var: 25, unit: "ppm", min: 0, max: 3000, precision: 1, spikeChance: 0.08, spikeBase: 600, spikeVar: 300 }
+    }
   },
   {
     deviceCode: "AIR-01",
@@ -58,7 +80,11 @@ const profiles = [
     description: "Giám sát rò rỉ khí gas và khói trong khu vực bếp.",
     imageUrl: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=300",
     components: ["Arduino Nano", "MQ-2", "MQ-7"],
-    sensors: { smoke: { base: 20, var: 5 }, gas: { base: 15, var: 3 }, co: { base: 5, var: 2 } }
+    sensors: {
+      smoke: { base: 12, var: 8, unit: "ppm", min: 0, max: 2000, precision: 0, spikeChance: 0.06, spikeBase: 450, spikeVar: 250 },
+      gas: { base: 30, var: 20, unit: "ppm", min: 0, max: 3000, precision: 1, spikeChance: 0.06, spikeBase: 650, spikeVar: 350 },
+      co: { base: 50, var: 30, unit: "ADC", min: 0, max: 1023, precision: 0 }
+    }
   },
   {
     deviceCode: "WEATHER-01",
@@ -67,7 +93,11 @@ const profiles = [
     description: "Trạm giám sát thời tiết bên ngoài.",
     imageUrl: "https://images.unsplash.com/photo-1504386106331-3e4e71712b38?auto=format&fit=crop&w=300",
     components: ["ESP8266", "BME280", "UV Sensor"],
-    sensors: { temperature: { base: 30, var: 5 }, pressure: { base: 1013, var: 10 }, uv_index: { base: 5, var: 3 } }
+    sensors: {
+      temperature: { base: 29, var: 6, precision: 1 },
+      pressure: { base: 1013, var: 8, precision: 1 },
+      uv_index: { base: 5, var: 3, precision: 1 }
+    }
   },
   {
     deviceCode: "SOIL-01",
@@ -76,7 +106,10 @@ const profiles = [
     description: "Giám sát độ ẩm đất và ánh sáng môi trường trong vườn.",
     imageUrl: "https://images.unsplash.com/photo-1585336139118-ef6a67f08b79?auto=format&fit=crop&w=300",
     components: ["ESP32", "Soil Moisture Sensor", "LDR"],
-    sensors: { soil_moisture: { base: 40, var: 15 }, lux: { base: 2000, var: 1000 } }
+    sensors: {
+      soil_moisture: { base: 40, var: 15, precision: 1 },
+      lux: { base: 500, var: 80, unit: "lux", min: 0, max: 7000, precision: 0 }
+    }
   },
   {
     deviceCode: "ENERGY-01",
@@ -172,14 +205,15 @@ const profiles = [
 
 const clients = [];
 
-function buildSensorUnit(sensorType) {
+function buildSensorUnit(sensorType, configuredUnit) {
+  if (configuredUnit) return configuredUnit;
   const t = String(sensorType).toLowerCase();
   if (t.includes("temp")) return "°C";
   if (t.includes("humidity")) return "%";
-  if (t.includes("pressure")) return "kPa";
+  if (t.includes("pressure")) return "hPa";
   if (t.includes("lux") || t.includes("light")) return "lux";
   if (t.includes("co2")) return "ppm";
-  if (t.includes("smoke") || t.includes("gas")) return "ppm";
+  if (t.includes("smoke") || t.includes("gas") || t === "co") return "ADC";
   if (t.includes("volume")) return "%";
   return null;
 }
@@ -202,10 +236,10 @@ function buildMetadata(profile) {
       const isBinary = cfg.type === "binary";
       sensors[key] = {
         sensorType: key,
-        unit: buildSensorUnit(key),
-        min: isBinary ? 0 : Math.max(0, base - varr),
-        max: isBinary ? 1 : base + varr,
-        precision: isBinary ? 0 : 2
+        unit: buildSensorUnit(key, cfg.unit),
+        min: isBinary ? 0 : (cfg.min ?? Math.max(0, base - varr)),
+        max: isBinary ? 1 : (cfg.max ?? base + varr),
+        precision: isBinary ? 0 : (cfg.precision ?? 2)
       };
     }
   }
@@ -249,11 +283,24 @@ function buildMetadata(profile) {
   };
 }
 
-function randomize(base, variance, type) {
-  if (type === 'binary') {
+function randomize(config) {
+  if (config.type === "binary") {
     return Math.random() > 0.8 ? 1 : 0;
   }
-  return Number((base + (Math.random() * variance * 2 - variance)).toFixed(2));
+
+  // Cảm biến gas/khói: phần lớn thời gian nằm quanh nền "không khí sạch" (base),
+  // thỉnh thoảng mới vọt cao mô phỏng rò rỉ khí gas / khói. Xác suất vọt và biên
+  // độ vọt khai báo riêng qua spikeChance / spikeBase / spikeVar.
+  let center = config.base;
+  let spread = config.var;
+  if (config.spikeChance && Math.random() < config.spikeChance) {
+    center = config.spikeBase ?? config.base;
+    spread = config.spikeVar ?? config.var;
+  }
+
+  const value = center + (Math.random() * spread * 2 - spread);
+  const boundedValue = Math.min(config.max ?? Infinity, Math.max(config.min ?? 0, value));
+  return Number(boundedValue.toFixed(config.precision ?? 2));
 }
 
 function createDeviceClient(profile) {
@@ -349,7 +396,7 @@ function createDeviceClient(profile) {
           token
         };
         for (const [key, config] of Object.entries(profile.sensors)) {
-          telemetry[key] = randomize(config.base, config.var, config.type);
+          telemetry[key] = randomize(config);
         }
         // Hybrid: gửi kèm state hiện tại để server biết thiết bị đang ở chế độ nào
         if (profile.deviceType === "hybrid" && profile.state) {
@@ -372,13 +419,7 @@ function createDeviceClient(profile) {
 // Token danh tính được dẫn xuất từ mã thiết bị theo khoá "nhà máy" nên trùng
 // khớp với token trong DB và firmware — thiết bị chỉ cần cắm điện là chạy,
 // server tự thêm thiết bị chính hãng vào hệ thống ở lần kết nối đầu tiên.
-for (const profile of profiles) {
-  profile.token = deriveDeviceToken(profile.deviceCode);
-  createDeviceClient(profile);
-}
-console.log(`[SIM] Đã khởi động ${profiles.length} thiết bị giả lập với token danh tính dẫn xuất.`);
-
-process.on("SIGINT", () => {
+function shutdown() {
   console.log("\n[SIM] Đang tắt máy giả lập...");
   const shutdownTimeout = setTimeout(() => {
     console.error("[SIM] Không thể xác nhận ngắt kết nối MQTT đúng hạn.");
@@ -413,4 +454,15 @@ process.on("SIGINT", () => {
     clearTimeout(shutdownTimeout);
     process.exit(0);
   });
-});
+}
+
+if (require.main === module) {
+  for (const profile of profiles) {
+    profile.token = deriveDeviceToken(profile.deviceCode);
+    createDeviceClient(profile);
+  }
+  console.log(`[SIM] Đã khởi động ${profiles.length} thiết bị giả lập với token danh tính dẫn xuất.`);
+  process.on("SIGINT", shutdown);
+}
+
+module.exports = { profiles, buildMetadata, buildSensorUnit, randomize };

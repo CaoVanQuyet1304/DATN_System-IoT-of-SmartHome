@@ -355,6 +355,8 @@ npm run device:token -- --loadtest=50
 
 Thiết bị mặc định có sẵn trong simulator: `MULTI-01`, `MULTI-02`, `SENSOR-01/02/03`, `AIR-01`, `WEATHER-01`, `SOIL-01`, `DEMO-SENSOR-01`, `DEMO-ACTUATOR-01`... (xem danh sách đầy đủ trong [`simulator.js`](simulator.js) và [`demo-simulator.js`](demo-simulator.js)).
 
+Các profile mô phỏng dùng phạm vi môi trường tham khảo: nhiệt độ phòng khoảng 22–30 °C, độ ẩm thường 50–70%, ánh sáng trong nhà vài trăm lux và khu vực ngoài trời sáng hơn. Giá trị khói và gas của simulator được gửi với đơn vị ppm để hiển thị trên biểu đồ. Cảm biến MQ-2/MQ-7 trên phần cứng chưa hiệu chuẩn vẫn gửi ADC thô; không thể coi số ADC đó là ppm nếu chưa có thông số hiệu chuẩn riêng.
+
 Trong chế độ `simulate:demo`, dùng các lệnh:
 
 ```text
@@ -465,7 +467,7 @@ Base URL: `http://localhost:4001/api`. Các API bảo vệ cần header `Authori
 | Schedules | `GET/POST/PUT/DELETE /schedules` | Quản lý lịch trình (admin) |
 | Users | `GET/POST/DELETE /users` | Quản lý người dùng (admin) |
 | Permissions | `POST /permissions/grant` \| `/revoke` | Cấp/thu hồi quyền thiết bị (admin) |
-| Audit | `GET /audit-logs` | Nhật ký thao tác (admin) |
+| Audit | `GET /audit-logs?page=&limit=&action=&userId=&dateFrom=&dateTo=` | Nhật ký thao tác phân trang và lọc (admin; tối đa 100 bản ghi/trang) |
 | Settings | `GET/PUT /settings` | Đọc/cập nhật cấu hình |
 | Settings | `GET/PUT /settings/system` | Đọc/lưu cấu hình hệ thống (admin) |
 | Settings | `GET/PUT /devices/:id/thresholds` | Đọc/lưu ngưỡng theo thiết bị (admin) |

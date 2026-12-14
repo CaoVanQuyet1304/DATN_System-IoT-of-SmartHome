@@ -714,8 +714,11 @@ export default {
           const deviceObj = (devicesStore.allDevices.value || []).find(d => String(d.id) === deviceId);
           if (!deviceObj) return;
 
+          const configuredUnit = deviceObj.components?.sensors?.[dataType]?.unit;
+          if (['smoke', 'gas'].includes(dataType) && configuredUnit && item.unit && item.unit !== configuredUnit) return;
+
           if (!unit) {
-            unit = item.unit || deviceObj.components?.sensors?.[dataType]?.unit || '';
+            unit = configuredUnit || item.unit || '';
           }
 
           if (!dataByDevice[deviceId]) {
@@ -817,6 +820,21 @@ export default {
 
     function finalizeLiveMicroBucket(stats, threshold) {
       if (!stats?.openMicro) return;
+      if (stats.dataType === 'gas') {
+        const peak = Number(stats.openMicro.maxValue) || 0;
+        const timestamp = Number.isFinite(stats.openMicro.maxTimestamp)
+          ? stats.openMicro.maxTimestamp
+          : Number(stats.openMicro.timeSum) / Math.max(stats.openMicro.count, 1);
+        stats.clusters.push({
+          sum: peak,
+          timeSum: timestamp,
+          count: 1,
+          max: peak,
+          maxTimestamp: timestamp
+        });
+        stats.openMicro = null;
+        return;
+      }
       const { sum, count, timeSum } = stats.openMicro;
       commitLiveMicroBucket(stats, {
         value: sum / count,
@@ -832,6 +850,36 @@ export default {
     }
 
     function syncLiveBucket(dataset, bucketId, stats, earliest, chart) {
+      if (stats.dataType === 'gas') {
+        const open = stats.openMicro?.maxValue !== undefined
+          ? stats.openMicro
+          : null;
+        const peak = Math.max(
+          0,
+          ...stats.clusters.map((cluster) => Number.isFinite(cluster.max) ? cluster.max : 0),
+          open?.maxValue || 0
+        );
+        const peakTime = open?.maxValue === peak
+          ? open.maxTimestamp
+          : stats.clusters.find((cluster) => cluster.max === peak)?.maxTimestamp;
+        const timestamp = Number.isFinite(peakTime) ? peakTime : Date.now();
+        dataset.data = dataset.data.filter(point => point.bucketId !== bucketId);
+        dataset.data.push({
+          x: timestamp,
+          y: peak,
+          bucketId,
+          clusterIndex: 0,
+          sampleCount: open?.count || 1
+        });
+        dataset.data = dataset.data
+          .filter((point) => point.x >= earliest)
+          .sort((left, right) => left.x - right.x)
+          .slice(-600);
+        chart.options.scales.x.min = earliest;
+        chart.options.scales.x.max = Date.now();
+        return;
+      }
+
       const clusters = stats.clusters.map((cluster) => ({ ...cluster }));
       const open = stats.openMicro;
       if (open?.count) {
@@ -904,8 +952,38 @@ export default {
         clusters: [],
         pending: [],
         openMicro: null,
-        threshold
+        threshold,
+        dataType
       };
+      if (dataType === 'gas') {
+        if (stats.openMicro && stats.openMicro.id !== microBucketId) {
+          finalizeLiveMicroBucket(stats, threshold);
+        }
+        if (!stats.openMicro) {
+          stats.openMicro = {
+            id: microBucketId,
+            sum: 0,
+            count: 0,
+            timeSum: 0,
+            maxValue: 0,
+            maxTimestamp: receivedAt
+          };
+        }
+        const positiveValue = Number(sensorValue) || 0;
+        if (positiveValue > stats.openMicro.maxValue) {
+          stats.openMicro.maxValue = positiveValue;
+          stats.openMicro.maxTimestamp = receivedAt;
+        }
+        stats.openMicro.count += 1;
+        stats.openMicro.timeSum += receivedAt;
+        stats.openMicro.sum += positiveValue;
+        stats.dataType = dataType;
+        dataset.liveBucketStats.set(bucketId, stats);
+        dataset.lastLiveBucketId = bucketId;
+        syncLiveBucket(dataset, bucketId, stats, earliest, chart);
+        chart.update('none');
+        return;
+      }
       if (stats.openMicro && stats.openMicro.id !== microBucketId) {
         finalizeLiveMicroBucket(stats, threshold);
       }
