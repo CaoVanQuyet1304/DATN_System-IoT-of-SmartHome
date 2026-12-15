@@ -15,6 +15,8 @@ const defineDeviceGroup = require("./deviceGroup");
 const defineDeviceGroupMember = require("./deviceGroupMember");
 const defineRevokedDevice = require("./revokedDevice");
 const defineCommandTemplate = require("./commandTemplate");
+const defineNotificationSetting = require("./notificationSetting");
+const defineControlMethod = require("./controlMethod");
 
 const Device = defineDevice(sequelize);
 const SensorData = defineSensorData(sequelize);
@@ -32,6 +34,8 @@ const DeviceGroup = defineDeviceGroup(sequelize);
 const DeviceGroupMember = defineDeviceGroupMember(sequelize);
 const RevokedDevice = defineRevokedDevice(sequelize);
 const CommandTemplate = defineCommandTemplate(sequelize);
+const NotificationSetting = defineNotificationSetting(sequelize);
+const ControlMethod = defineControlMethod(sequelize);
 
 // Relationships
 Device.hasMany(SensorData, { foreignKey: "deviceId", as: "sensorData" });
@@ -39,6 +43,8 @@ SensorData.belongsTo(Device, { foreignKey: "deviceId", as: "device" });
 
 Device.hasMany(Alert, { foreignKey: "deviceId", as: "alerts" });
 Alert.belongsTo(Device, { foreignKey: "deviceId", as: "device" });
+Device.hasMany(ControlMethod, { foreignKey: "deviceId", as: "controlMethods" });
+ControlMethod.belongsTo(Device, { foreignKey: "deviceId", as: "device" });
 
 Device.hasMany(Rule, { foreignKey: "triggerDeviceId", as: "triggerRules" });
 Device.hasMany(Rule, { foreignKey: "actionDeviceId", as: "actionRules" });
@@ -68,6 +74,8 @@ AuditLog.belongsTo(User, { foreignKey: "userId", as: "user" });
 // User - Device Permissions
 User.hasMany(UserDevicePermission, { foreignKey: "userId", as: "devicePermissions" });
 UserDevicePermission.belongsTo(User, { foreignKey: "userId", as: "user" });
+User.hasOne(NotificationSetting, { foreignKey: "userId", as: "notificationSettings" });
+NotificationSetting.belongsTo(User, { foreignKey: "userId", as: "user" });
 
 Device.hasMany(UserDevicePermission, { foreignKey: "deviceId", as: "userPermissions" });
 UserDevicePermission.belongsTo(Device, { foreignKey: "deviceId", as: "device" });
@@ -100,5 +108,7 @@ module.exports = {
   DeviceGroup,
   DeviceGroupMember,
   RevokedDevice,
-  CommandTemplate
+  CommandTemplate,
+  NotificationSetting,
+  ControlMethod
 };

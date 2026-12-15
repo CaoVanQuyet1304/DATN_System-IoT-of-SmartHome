@@ -2,6 +2,7 @@ const { Device, SensorData, AuditLog, DeviceGroup, DeviceGroupMember, RevokedDev
 const { Op } = require("sequelize");
 const asyncHandler = require("../utils/asyncHandler");
 const { mergeDeviceComponents } = require("../utils/deviceComponents");
+const { syncControlMethods } = require("../services/controlMethodService");
 const { deriveDeviceToken } = require("../utils/deviceEnrollment");
 const { publishDeviceCommand } = require("../services/mqttService");
 
@@ -139,6 +140,7 @@ const createDevice = asyncHandler(async (req, res) => {
 
     const device = await sequelize.transaction(async transaction => {
       const createdDevice = await Device.create(payload, { transaction });
+      await syncControlMethods(createdDevice.id, createdDevice.components, transaction);
       if (groupIds.length) {
         const validGroups = await DeviceGroup.findAll({
           where: { id: { [Op.in]: groupIds }, isActive: true },
@@ -219,6 +221,9 @@ const updateDevice = asyncHandler(async (req, res) => {
   
   await sequelize.transaction(async transaction => {
     await device.update(payload, { transaction });
+    if (Object.prototype.hasOwnProperty.call(payload, "components")) {
+      await syncControlMethods(device.id, payload.components, transaction);
+    }
 
     if (Object.prototype.hasOwnProperty.call(req.body, 'groupIds')) {
       const groupIds = Array.isArray(req.body.groupIds)

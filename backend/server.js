@@ -4,6 +4,7 @@ const jwt = require("jsonwebtoken");
 const app = require("./app");
 const env = require("./config/env");
 const { sequelize, Setting, User, UserDevicePermission } = require("./models");
+const { backfillControlMethods } = require("./services/controlMethodService");
 const { initializeMqtt } = require("./services/mqttService");
 const { setSocketServer } = require("./services/socketService");
 const { initializeAutomation } = require("./services/automationService");
@@ -17,6 +18,10 @@ async function bootstrap() {
     await sequelize.authenticate();
     // sync() để đồng bộ model với database
     await sequelize.sync();
+    const backfilledControlMethods = await backfillControlMethods();
+    if (backfilledControlMethods) {
+      console.log(`[Database] Backfilled ${backfilledControlMethods} control method(s)`);
+    }
     console.log("[Database] ✅ Kết nối và đồng bộ cơ sở dữ liệu thành công");
     await applySystemSettings();
     // }

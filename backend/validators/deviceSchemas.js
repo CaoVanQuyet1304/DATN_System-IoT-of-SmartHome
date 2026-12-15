@@ -24,6 +24,15 @@ const controlCapabilitySchema = Joi.object({
   actions: Joi.any().optional()
 }).unknown(true);
 
+const controlMethodSchema = Joi.object({
+  type: Joi.string().trim().max(50).required(),
+  actuatorCount: Joi.number().integer().min(0).optional(),
+  pwmCount: Joi.number().integer().min(0).optional(),
+  actuators: Joi.array().items(Joi.object().unknown(true)).optional(),
+  pwmChannels: Joi.array().items(Joi.object().unknown(true)).optional(),
+  isActive: Joi.boolean().optional()
+}).unknown(true);
+
 const componentsSchema = Joi.alternatives().try(
   // Legacy: list of component names
   Joi.array().items(Joi.string().trim().max(100)).max(100),
@@ -32,12 +41,16 @@ const componentsSchema = Joi.alternatives().try(
     deviceId: Joi.string().optional(),
     location: Joi.string().optional(),
     sensors: Joi.array().items(Joi.object().unknown(true)).optional(),
-    control_capabilities: Joi.array().items(controlCapabilitySchema).max(50).optional()
+    control_capabilities: Joi.array().items(controlCapabilitySchema).max(50).optional(),
+    controls: Joi.array().items(controlMethodSchema).max(50).optional(),
+    controlType: Joi.string().trim().max(50).optional()
   }).unknown(true),
   // New standardized metadata
   Joi.object({
     sensors: Joi.object().pattern(Joi.string().trim().max(50), sensorMetaSchema).optional(),
-    control_capabilities: Joi.array().items(controlCapabilitySchema).max(50).optional()
+    control_capabilities: Joi.array().items(controlCapabilitySchema).max(50).optional(),
+    controls: Joi.array().items(controlMethodSchema).max(50).optional(),
+    controlType: Joi.string().trim().max(50).optional()
   }).unknown(true)
 ).allow(null).optional();
 
