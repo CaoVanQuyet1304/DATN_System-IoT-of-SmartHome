@@ -36,9 +36,6 @@ typedef struct MQ2Reading {
 
 // Khai bao prototype de Arduino IDE nhan dien kieu
 MQ2Reading readMQ2();
-float curvePPM(float ratio, float b, float m);
-float calcLPG(float ratio);
-float calcSmoke(float ratio);
 bool calibrateR0();
 
 // =====================================================
@@ -146,8 +143,28 @@ const unsigned long MQ2_WARMUP_MS = 120000UL;
 const float TEMP_ALARM_ON = 35.0f;
 const float TEMP_ALARM_OFF = 33.5f;
 
-const float GAS_ALARM_ON_PPM = 500.0f;
-const float GAS_ALARM_OFF_PPM = 350.0f;
+// Ngưỡng cảnh báo còi gas dựa TRỰC TIẾP trên giá trị ADC (RAW) TUYỆT ĐỐI đọc từ
+// chân AO - đúng bằng con số "RAW" hiển thị trên Serial, KHÔNG phải mức vượt nền.
+//   - Còi BẬT khi RAW >= GAS_ALARM_RAW_ON (2500: chỉ khi xì ga thật mạnh).
+//   - Còi TẮT khi RAW đã trở về sát nền không khí sạch, tức mức vượt nền
+//     (RAW - nền) <= GAS_ADC_DELTA_OFF (10: tắt hẳn khi gần như sạch).
+// Giá trị ppm gửi lên hệ thống được quy đổi TUYẾN TÍNH từ mức vượt nền:
+//   ppm = GAS_CLEAN_AIR_PPM + (RAW - gasAdcBaseline) * GAS_PPM_PER_ADC
+// Ở không khí sạch ppm xấp xỉ GAS_CLEAN_AIR_PPM (KHÁC 0) và dao động nhẹ. Khi
+// xì nhẹ (vượt nền vài chục -> vài trăm ADC) ppm dưới 2000 -> vượt ngưỡng luật
+// tự động để test nhưng còi KHÔNG kêu; chỉ khi xì đủ mạnh (RAW >= 2500) còi mới
+// kêu thật. Các hằng số dưới đây có thể tinh chỉnh trong lúc test (xem log Serial).
+const float GAS_CLEAN_AIR_PPM = 20.0f;   // ppm nền ở không khí sạch (khác 0)
+const float GAS_PPM_PER_ADC = 4.0f;      // ppm quy đổi cho mỗi 1 ADC vượt nền
+const int   GAS_ALARM_RAW_ON = 2500;     // còi BẬT khi RAW (ADC tuyệt đối) >= 2500
+const int   GAS_ADC_DELTA_OFF = 10;      // còi TẮT khi RAW chỉ còn vượt nền <= 10
+const float GAS_PPM_MIN = 5.0f;
+const float GAS_PPM_MAX = 10000.0f;
+
+// Khi giá trị gas thay đổi đủ lớn so với lần gửi telemetry gần nhất, gửi NGAY
+// (không chờ hết chu kỳ) để xung xì gas ngắn (~1s) vẫn kịp tới server và kích
+// hoạt luật tự động, tránh bị chu kỳ gửi 5s bỏ sót.
+const float GAS_TELEMETRY_JUMP_PPM = 100.0f;
 
 // =====================================================
 // 7. NETWORK OBJECTS
@@ -189,7 +206,14 @@ float R0 = 10.0f;
 bool r0Valid = false;
 bool mq2Ready = false;
 
+// Nen ADC chan AO khi khong khi sach (hieu chuan tu dong cung luc voi R0).
+int gasAdcBaseline = 0;
+
 bool forceTelemetry = false;
+
+// Giá trị gas (ppm) của lần gửi telemetry gần nhất, dùng để phát hiện thay đổi
+// lớn và gửi sớm (xem GAS_TELEMETRY_JUMP_PPM).
+float lastTelemetryGasPpm = 0.0f;
 
 unsigned long lastMQTTAttempt = 0;
 unsigned long lastTelemetry = 0;
@@ -202,7 +226,7 @@ const unsigned long MQTT_RETRY_INTERVAL = 5000;
 const unsigned long TELEMETRY_INTERVAL = 5000;
 const unsigned long STATUS_INTERVAL = 20000;
 const unsigned long DHT_INTERVAL = 2500;
-const unsigned long MQ2_INTERVAL = 1000;
+const unsigned long MQ2_INTERVAL = 500;
 const unsigned long SERIAL_PRINT_INTERVAL = 2500;
 
 int currentWiFiIndex = -1;
@@ -232,27 +256,68 @@ void printPayloadMasked(const char* json) {
 }
 
 // =====================================================
+// 9b. MEDIAN FILTER (chong xung nhieu MQ-2)
+// =====================================================
+
+// Cua so truot giu N mau gan nhat. Loc trung vi loai bo cac xung
+// nhieu don le (spike) nhung van giu nguyen muc gia tri that khi
+// co khi gas that su. Cua so ngan (3 mau) + lay mau nhanh (500ms)
+// de khong bo sot lan xi ga ngan (~1s) tren bieu do.
+const int MQ2_MEDIAN_WINDOW = 3;
+
+long mq2RawWindow[MQ2_MEDIAN_WINDOW] = {0};
+long mq2MvWindow[MQ2_MEDIAN_WINDOW] = {0};
+int mq2WindowCount = 0;
+int mq2WindowIndex = 0;
+
+long medianOfLong(long* values, int count) {
+  long tmp[MQ2_MEDIAN_WINDOW];
+
+  for (int i = 0; i < count; i++) {
+    tmp[i] = values[i];
+  }
+
+  // Sap xep noi bot de tim trung vi
+  for (int i = 1; i < count; i++) {
+    long key = tmp[i];
+    int j = i - 1;
+
+    while (j >= 0 && tmp[j] > key) {
+      tmp[j + 1] = tmp[j];
+      j--;
+    }
+
+    tmp[j + 1] = key;
+  }
+
+  if (count % 2 == 1) {
+    return tmp[count / 2];
+  }
+
+  return (tmp[count / 2 - 1] + tmp[count / 2]) / 2;
+}
+
+// =====================================================
 // 10. MQ2 PPM CALCULATION
 // =====================================================
 
-float curvePPM(float ratio, float b, float m) {
-  if (ratio <= 0.0f) return 0.0f;
+// Quy doi gia tri ADC chan AO sang ppm theo ti le TUYEN TINH tren muc vuot nen
+// (khong khi sach): ppm = GAS_CLEAN_AIR_PPM + (RAW - nen) * GAS_PPM_PER_ADC.
+// Gia tri luon co muc nen GAS_CLEAN_AIR_PPM nen o khong khi sach van dao dong
+// nhe va KHONG BAO GIO bang 0 (khong khi sach van co cac khi khac).
+float gasPpmFromAdc(int raw) {
+  if (gasAdcBaseline <= 0) {
+    return GAS_CLEAN_AIR_PPM; // chua hieu chuan nen nhung van tra ve muc nen khac 0
+  }
 
-  float ppm =
-    powf(10.0f,
-      ((log10f(ratio) - b) / m) + 2.3f);
+  long delta = (long)raw - (long)gasAdcBaseline;
 
-  if (ppm > 10000.0f) ppm = 10000.0f;
+  float ppm = GAS_CLEAN_AIR_PPM + (float)delta * GAS_PPM_PER_ADC;
+
+  if (ppm < GAS_PPM_MIN) ppm = GAS_PPM_MIN;
+  if (ppm > GAS_PPM_MAX) ppm = GAS_PPM_MAX;
 
   return ppm;
-}
-
-float calcLPG(float ratio) {
-  return curvePPM(ratio, 0.21f, -0.47f);
-}
-
-float calcSmoke(float ratio) {
-  return curvePPM(ratio, 0.53f, -0.44f);
 }
 
 // =====================================================
@@ -273,8 +338,19 @@ MQ2Reading readMQ2() {
 
   MQ2Reading r = {};
 
-  r.raw = sumRaw / N;
-  r.vGpio = (sumMv / (float)N) / 1000.0f;
+  // Day mau trung binh vao cua so truot roi lay trung vi de loai bo
+  // cac xung nhieu don le cua MQ-2 (tranh gia tri ppm nhay vot 8000/10000).
+  mq2RawWindow[mq2WindowIndex] = sumRaw / N;
+  mq2MvWindow[mq2WindowIndex]  = sumMv / N;
+
+  mq2WindowIndex = (mq2WindowIndex + 1) % MQ2_MEDIAN_WINDOW;
+
+  if (mq2WindowCount < MQ2_MEDIAN_WINDOW) {
+    mq2WindowCount++;
+  }
+
+  r.raw = (int)medianOfLong(mq2RawWindow, mq2WindowCount);
+  r.vGpio = medianOfLong(mq2MvWindow, mq2WindowCount) / 1000.0f;
   r.vAO = r.vGpio * DIV_FACTOR;
 
   r.valid =
@@ -293,8 +369,11 @@ MQ2Reading readMQ2() {
   r.ratio =
     (R0 > 0.0f) ? (r.rs / R0) : 0.0f;
 
-  r.lpg = calcLPG(r.ratio);
-  r.smoke = calcSmoke(r.ratio);
+  // Gas và khói cùng đọc từ 1 cảm biến MQ-2 (chân AO) nên dùng chung cách quy
+  // đổi tuyến tính với mức nền khác 0. Nhờ đó khói KHÔNG còn bị đẩy kịch khung
+  // 10000 ppm mỗi khi có cảnh báo mà tăng/giảm mượt theo nồng độ thực tế.
+  r.lpg = gasPpmFromAdc(r.raw);
+  r.smoke = gasPpmFromAdc(r.raw);
 
   return r;
 }
@@ -308,6 +387,7 @@ bool calibrateR0() {
 
   const int N = 20;
   float sum = 0.0f;
+  long rawSum = 0;
   int ok = 0;
 
   for (int i = 0; i < N; i++) {
@@ -315,6 +395,7 @@ bool calibrateR0() {
 
     if (r.valid) {
       sum += r.rs;
+      rawSum += r.raw;
       ok++;
     }
 
@@ -337,9 +418,14 @@ bool calibrateR0() {
   R0 = newR0;
   r0Valid = true;
 
+  // Nen ADC chan AO khi khong khi sach -> dung de quy doi ADC -> ppm va so sanh nguong coi.
+  gasAdcBaseline = (int)(rawSum / ok);
+
   prefs.putFloat("r0", R0);
+  prefs.putInt("adcBase", gasAdcBaseline);
 
   Serial.printf("[MQ2] Hiệu chuẩn thành công, giá trị R0 = %.2f kOhm\n", R0);
+  Serial.printf("[MQ2] Nền ADC chân AO (không khí sạch) = %d\n", gasAdcBaseline);
 
   return true;
 }
@@ -428,6 +514,13 @@ void publishStatus() {
   gas["unit"] = "ADC";
 #endif
 
+  // Khai báo cảm biến khói (gửi kèm trong telemetry) để hệ thống hiển thị
+  // và cho phép cấu hình ngưỡng cảnh báo khói trên trang Cài đặt.
+  JsonObject smoke =
+    sensors.createNestedObject("smoke");
+
+  smoke["unit"] = "ppm";
+
   JsonArray actuators =
     components.createNestedArray("actuators");
 
@@ -509,6 +602,9 @@ void publishTelemetry() {
     success ? "[MQTT] Đã gửi bản tin dữ liệu cảm biến"
             : "[MQTT] Gửi bản tin dữ liệu cảm biến thất bại"
   );
+
+  // Ghi nhớ giá trị gas vừa gửi để so sánh cho lần phát hiện nhảy vọt tiếp theo.
+  lastTelemetryGasPpm = mq2.lpg;
 
   printPayloadMasked(buffer);
 }
@@ -741,29 +837,35 @@ void readSensors() {
 
     bool warmedUp = (now >= MQ2_WARMUP_MS);
 
-    if (warmedUp && !r0Valid) {
+    // Hiệu chuẩn khi chưa có R0, hoặc có R0 nhưng thiếu nền ADC (bản cập nhật mới).
+    if (warmedUp && (!r0Valid || gasAdcBaseline <= 0)) {
       Serial.println("[MQ2] Cảm biến đã làm nóng, tiến hành tự động hiệu chuẩn...");
       calibrateR0();
       mq2 = readMQ2();
     }
 
-    mq2Ready = warmedUp && r0Valid;
+    mq2Ready = warmedUp && r0Valid && gasAdcBaseline > 0;
 
     if (!mq2Ready) {
       gasAlarm = false;
     } else if (!mq2.valid) {
       Serial.println("[MQ2] Điện áp đầu ra không hợp lệ");
     } else {
-      if (
-        !gasAlarm &&
-        mq2.lpg > GAS_ALARM_ON_PPM
-      ) {
+      // So sánh trực tiếp trên giá trị RAW (ADC tuyệt đối chân AO) - đúng bằng
+      // con số hiển thị trên Serial - KHÔNG so trên mức vượt nền, để "RAW 2500"
+      // thực sự làm còi kêu.
+      long gasAdcDelta = (long)mq2.raw - (long)gasAdcBaseline;
+
+      if (!gasAlarm && mq2.raw >= GAS_ALARM_RAW_ON) {
         gasAlarm = true;
-      } else if (
-        gasAlarm &&
-        mq2.lpg <= GAS_ALARM_OFF_PPM
-      ) {
+      } else if (gasAlarm && gasAdcDelta <= GAS_ADC_DELTA_OFF) {
         gasAlarm = false;
+      }
+
+      // Xì gas ngắn làm ppm nhảy vọt nhưng chưa đủ để kêu còi: gửi telemetry
+      // sớm ngay khi phát hiện để luật tự động phía server kịp nhận và kích hoạt.
+      if (fabsf(mq2.lpg - lastTelemetryGasPpm) >= GAS_TELEMETRY_JUMP_PPM) {
+        forceTelemetry = true;
       }
     }
   }
@@ -806,6 +908,7 @@ void readSensors() {
       "[KHÍ GAS] Gas: %.0f ppm | Khói: %.0f ppm | "
       "RAW: %d | V(GPIO): %.3f V | V(AO): %.2f V | "
       "Rs: %.2f kOhm | R0: %.2f kOhm | Tỉ lệ R/R0: %.2f | "
+      "Nền ADC: %d | ΔADC: %ld (còi bật khi RAW >= %d, tắt khi ΔADC <= %d) | "
       "Trạng thái: %s%s\n",
       mq2.lpg,
       mq2.smoke,
@@ -815,6 +918,10 @@ void readSensors() {
       mq2.rs,
       R0,
       mq2.ratio,
+      gasAdcBaseline,
+      (long)mq2.raw - (long)gasAdcBaseline,
+      GAS_ALARM_RAW_ON,
+      GAS_ADC_DELTA_OFF,
       mq2Ready ? "Sẵn sàng" : "Đang làm nóng / Chưa hiệu chuẩn",
       mq2.valid ? "" : " | Điện áp không hợp lệ"
     );
@@ -1054,9 +1161,11 @@ void handleSerialCommands() {
       );
     } else if (c == 'x' || c == 'X') {
       prefs.remove("r0");
+      prefs.remove("adcBase");
       r0Valid = false;
+      gasAdcBaseline = 0;
 
-      Serial.println("[MQ2] Đã xóa giá trị R0 đã lưu");
+      Serial.println("[MQ2] Đã xóa giá trị R0 và nền ADC đã lưu");
     }
   }
 }
@@ -1112,6 +1221,15 @@ void setup() {
     );
   } else {
     Serial.println("[MQ2] Chưa có giá trị R0 nào được lưu");
+  }
+
+  gasAdcBaseline = prefs.getInt("adcBase", 0);
+
+  if (gasAdcBaseline > 0) {
+    Serial.printf(
+      "[MQ2] Đã nạp nền ADC chân AO đã lưu = %d\n",
+      gasAdcBaseline
+    );
   }
 
   Serial.printf(
