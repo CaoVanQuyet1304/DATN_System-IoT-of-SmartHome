@@ -101,4 +101,14 @@ describe("sensor chart downsampling", () => {
     expect(points[0].dataValue).toBe(0);
     expect(points[0].sampleCount).toBe(9);
   });
+
+  test.each(["gas", "smoke"])("preserves a brief %s peak in long-range charts", (dataType) => {
+    const points = downsampleSensorRows(createRows([0, 0, 30, 0, 0], {
+      dataType
+    }), 300, { smartGas: true });
+
+    expect(points).toHaveLength(1);
+    expect(points[0].dataValue).toBe(30);
+    expect(points[0].receivedAt).toEqual(new Date(1_060_000));
+  });
 });

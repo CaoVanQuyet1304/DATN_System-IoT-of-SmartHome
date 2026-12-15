@@ -119,6 +119,7 @@ const device = ref(null)
 const sensorStats = ref([])
 const sensorRecords = ref([])
 const timeRanges = [
+  { value: '1m', label: '1 phút qua', durationLabel: '1 phút', hours: 1 / 60, points: 12, tickMs: 5 * 1000 },
   { value: '15m', label: '15 phút qua', durationLabel: '15 phút', hours: 0.25, points: 15, tickMs: 60 * 1000 },
   { value: '1h', label: '1 giờ qua', durationLabel: '1 giờ', hours: 1, points: 12, tickMs: 5 * 60 * 1000 },
   { value: '6h', label: '6 giờ qua', durationLabel: '6 giờ', hours: 6, points: 12, tickMs: 30 * 60 * 1000 },
@@ -126,7 +127,7 @@ const timeRanges = [
   { value: '24h', label: '24 giờ qua', durationLabel: '24 giờ', hours: 24, points: 12, tickMs: 2 * 60 * 60 * 1000 }
 ]
 const selectedRange = ref('15m')
-const activeRange = computed(() => timeRanges.find(range => range.value === selectedRange.value) || timeRanges[4])
+const activeRange = computed(() => timeRanges.find(range => range.value === selectedRange.value) || timeRanges[timeRanges.length - 1])
 const isLoading = ref(false)
 const loadError = ref('')
 const canvasRefs = new Map()
@@ -240,6 +241,10 @@ function renderCharts() {
               maxRotation: 60,
               callback: value => {
                 const date = new Date(value)
+                // Khung 1 phút: hiển thị tới giây để phân biệt các nốt cách nhau 5s.
+                if (activeRange.value.hours < 1 / 24) {
+                  return date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                }
                 return activeRange.value.hours >= 24
                   ? date.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
                   : date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })

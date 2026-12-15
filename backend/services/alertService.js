@@ -12,6 +12,9 @@ const {
 } = require("./alertNotificationFormatter");
 
 const pendingAlertSince = new Map();
+// Lưu giá trị đỉnh (peak) của từng cảm biến trong suốt một sự kiện cảnh báo,
+// để alert ghi nhận đúng đỉnh thay vì chỉ 1 mẫu tức thời tại thời điểm khớp rule.
+const peakValueBySensor = new Map();
 
 function toNumber(value) {
   return Number(value);
@@ -117,6 +120,22 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
     }
   }
 
+  // Cập nhật đỉnh cho các cảm biến đang vượt ngưỡng; reset đỉnh khi cảm biến
+  // không còn vượt ngưỡng để sự kiện kế tiếp bắt đầu lại từ đầu.
+  for (const sensorType of configuredSensors) {
+    if (!currentlyMatchingSensors.has(sensorType)) {
+      peakValueBySensor.delete(`${device.id}:${sensorType}`);
+    }
+  }
+  for (const rule of matchingRules) {
+    const peakKey = `${device.id}:${rule.sensorType}`;
+    const ruleRawKey = REVERSE_KEY_MAP[rule.sensorType] || rule.sensorType;
+    const value = toNumber(telemetryPayload[rule.sensorType] ?? telemetryPayload[ruleRawKey]);
+    if (!Number.isFinite(value)) continue;
+    const prev = peakValueBySensor.get(peakKey);
+    peakValueBySensor.set(peakKey, Number.isFinite(prev) ? Math.max(prev, value) : value);
+  }
+
   const delayMs = Number(alertOptions.triggerDelay) || 0;
   const now = Date.now();
   matchingRules = matchingRules.filter((rule) => {
@@ -140,6 +159,14 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
     const rawKey = REVERSE_KEY_MAP[rule.sensorType] || rule.sensorType;
     const rawValue = telemetryPayload[rule.sensorType] ?? telemetryPayload[rawKey];
     const numericValue = toNumber(rawValue);
+
+    // Ưu tiên ghi giá trị đỉnh đã theo dõi trong sự kiện; nếu chưa có thì
+    // dùng chính mẫu tức thời hiện tại (đảm bảo không nhỏ hơn giá trị hiện tại).
+    const peakKey = `${device.id}:${rule.sensorType}`;
+    const trackedPeak = peakValueBySensor.get(peakKey);
+    const alertValue = Number.isFinite(trackedPeak)
+      ? Math.max(trackedPeak, numericValue)
+      : numericValue;
 
     if (getSeverityWeight(rule.severity) > getSeverityWeight(highestSeverity)) {
       highestSeverity = rule.severity;
@@ -171,7 +198,7 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
       severity: rule.severity,
       alertType: rule.alertType || rule.sensorType,
       sensorType: rule.sensorType,
-      sensorValue: numericValue,
+      sensorValue: alertValue,
       threshold: Number(rule.threshold),
       operator: rule.operator,
       triggeredAt: receivedAt
@@ -182,16 +209,19 @@ async function maybeCreateAlert(device, telemetryPayload, receivedAt = new Date(
       deviceId: device.id,
       alertType: rule.sensorType,
       severity: rule.severity,
-      message: buildAlertMessage(device, rule, numericValue),
+      message: buildAlertMessage(device, rule, alertValue),
       dataSnapshot: {
         sensorType: rule.sensorType,
-        value: numericValue,
+        value: alertValue,
         operator: rule.operator,
         threshold: Number(rule.threshold),
         telemetry: telemetryPayload
       },
       triggeredAt: receivedAt
     });
+
+    // Đã ghi nhận đỉnh xong cho sự kiện này → reset để lần cảnh báo sau tính lại
+    peakValueBySensor.delete(peakKey);
 
     let telegramSent = false;
     const shouldNotify = !alertOptions.globalMute || rule.severity === "critical";

@@ -68,6 +68,7 @@
               </option>
             </select>
             <select v-model="chartTimeRange" class="filter-select">
+              <option value="1m">1 phút qua</option>
               <option value="15m">15 phút qua</option>
               <option value="1h">1 giờ qua</option>
               <option value="6h">6 giờ qua</option>
@@ -414,6 +415,7 @@ export default {
     const selectedDeviceForChart = ref('');
     const chartTimeRange = ref('15m');
     const chartRanges = {
+      '1m': { hours: 1 / 60, bucketSeconds: 5, tickMs: 5 * 1000 },
       '15m': { hours: 0.25, bucketSeconds: 60, tickMs: 60 * 1000 },
       '1h': { hours: 1, bucketSeconds: 5 * 60, tickMs: 5 * 60 * 1000 },
       '6h': { hours: 6, bucketSeconds: 30 * 60, tickMs: 30 * 60 * 1000 },
@@ -759,6 +761,14 @@ export default {
       uv_index: 2, water_level: 10
     };
 
+    // Gas và khói có thể tăng vọt rồi giảm ngay trong vài giây nên biểu đồ live
+    // phải giữ lại ĐỈNH của mỗi micro-bucket; nếu lấy trung bình thì xung ngắn
+    // sẽ bị các mẫu nền (thấp) làm triệt tiêu và mất sự kiện.
+    const PEAK_PRESERVING_SENSORS = new Set(['gas', 'smoke']);
+    function isPeakPreservingSensor(dataType) {
+      return PEAK_PRESERVING_SENSORS.has(dataType);
+    }
+
     function addLiveSample(cluster, sample) {
       cluster.sum += sample.value * sample.count;
       cluster.timeSum += sample.timestamp * sample.count;
@@ -820,7 +830,7 @@ export default {
 
     function finalizeLiveMicroBucket(stats, threshold) {
       if (!stats?.openMicro) return;
-      if (stats.dataType === 'gas') {
+      if (isPeakPreservingSensor(stats.dataType)) {
         const peak = Number(stats.openMicro.maxValue) || 0;
         const timestamp = Number.isFinite(stats.openMicro.maxTimestamp)
           ? stats.openMicro.maxTimestamp
@@ -850,7 +860,7 @@ export default {
     }
 
     function syncLiveBucket(dataset, bucketId, stats, earliest, chart) {
-      if (stats.dataType === 'gas') {
+      if (isPeakPreservingSensor(stats.dataType)) {
         const open = stats.openMicro?.maxValue !== undefined
           ? stats.openMicro
           : null;
@@ -955,7 +965,7 @@ export default {
         threshold,
         dataType
       };
-      if (dataType === 'gas') {
+      if (isPeakPreservingSensor(dataType)) {
         if (stats.openMicro && stats.openMicro.id !== microBucketId) {
           finalizeLiveMicroBucket(stats, threshold);
         }
@@ -1172,6 +1182,9 @@ export default {
                 font: { size: 8 },
                 callback: (value) => {
                   const date = new Date(value);
+                  if (chartRanges[chartTimeRange.value].hours < 1 / 24) {
+                    return date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                  }
                   return chartRanges[chartTimeRange.value].hours < 24
                     ? date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
                     : date.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit' });

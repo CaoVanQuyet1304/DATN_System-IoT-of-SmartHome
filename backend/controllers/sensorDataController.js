@@ -67,6 +67,10 @@ const getSensorData = asyncHandler(async (req, res) => {
   const startMs = (fromDate || toDate).getTime();
   const endMs   = (toDate || new Date()).getTime();
   const bucketSeconds = Math.max(1, Math.ceil((endMs - startMs) / 1000 / points));
+  const rangeSeconds = Math.max(1, Math.round((endMs - startMs) / 1000));
+  // Khung xem 1 phút cần độ phân giải 5 giây (1 nốt / 5s), nên micro-bucket
+  // co lại theo bucketSeconds khi khoảng xem ngắn; các khung dài giữ 10s.
+  const microBucketSeconds = Math.max(1, Math.min(10, bucketSeconds));
   const endDate = toDate || new Date();
   const rangeStart = fromDate || new Date(endDate.getTime() - bucketSeconds * points * 1000);
   const filters = ["received_at >= :fromDate", "received_at <= :toDate"];
@@ -76,7 +80,7 @@ const getSensorData = asyncHandler(async (req, res) => {
     dataType,
     deviceId: deviceId ? Number(deviceId) : null,
     accessibleDeviceIds,
-    microBucketSeconds: 10
+    microBucketSeconds
   };
 
   if (dataType) filters.push("data_type = :dataType");
@@ -107,7 +111,9 @@ const getSensorData = asyncHandler(async (req, res) => {
   });
 
   const data = downsampleSensorRows(rows, bucketSeconds, {
-    preserveChanges: bucketSeconds > 60
+    preserveChanges: bucketSeconds > 60,
+    // Từ 15 phút trở lên, gas/smoke dùng logic 7 tình huống để giữ giá trị hợp lý.
+    smartGas: rangeSeconds >= 900
   });
 
   res.json({
