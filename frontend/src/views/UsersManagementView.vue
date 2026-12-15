@@ -128,6 +128,9 @@
                     <button class="btn-icon action-edit" @click="editUser(user)" title="Sửa">
                       <i class="bi bi-pencil"></i>
                     </button>
+                    <button class="btn-icon action-reset" @click="handleResetPassword(user)" title="Cấp lại mật khẩu" :disabled="isLoading">
+                      <i class="bi bi-key"></i>
+                    </button>
                     <button class="btn-icon action-toggle" @click="toggleUserStatus(user)" :title="user.isActive ? 'Vô hiệu hóa' : 'Kích hoạt'">
                       <i :class="user.isActive ? 'bi bi-pause-circle' : 'bi bi-play-circle'"></i>
                     </button>
@@ -257,6 +260,34 @@
               </button>
             </div>
           </form>
+        </div>
+      </div>
+
+      <!-- Temporary Password Modal -->
+      <div v-if="passwordResetResult" class="modal-overlay" @click.self="closePasswordResetModal">
+        <div class="modal-container">
+          <div class="modal-header">
+            <h3>Mật khẩu tạm thời</h3>
+            <button class="btn-close" @click="closePasswordResetModal" aria-label="Đóng">
+              <i class="bi bi-x-lg"></i>
+            </button>
+          </div>
+          <div class="modal-body">
+            <p>
+              Mật khẩu mới cho <strong>{{ passwordResetResult.fullName }}</strong>
+              ({{ passwordResetResult.email }}). Hãy gửi mật khẩu này cho người dùng an toàn.
+              Mật khẩu chỉ hiển thị trong lần này.
+            </p>
+            <div class="temporary-password-value">
+              <code>{{ passwordResetResult.temporaryPassword }}</code>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" @click="closePasswordResetModal">Đóng</button>
+            <button type="button" class="btn btn-primary" @click="copyTemporaryPassword">
+              <i class="bi bi-clipboard"></i> Sao chép mật khẩu
+            </button>
+          </div>
         </div>
       </div>
 
@@ -525,6 +556,7 @@ export default {
     const currentPage = ref(1);
     const showAddUserModal = ref(false);
     const showPermissionsModal = ref(false);
+    const passwordResetResult = ref(null);
     const userToDelete = ref(null);
     const isLoading = computed(() => usersStore.isLoading.value);
     
@@ -673,6 +705,7 @@ export default {
         'user_activated': 'indicator-success',
         'user_deactivated': 'indicator-danger',
         'user_deleted': 'indicator-danger',
+        'user_password_reset': 'indicator-warning',
         'user_role_changed': 'indicator-warning',
         'permission_granted': 'indicator-info',
         'permission_revoked': 'indicator-warning'
@@ -685,6 +718,7 @@ export default {
         'user_activated': `Đã kích hoạt: ${log.user?.fullName || 'Không xác định'}`,
         'user_deactivated': `Đã vô hiệu hóa: ${log.user?.fullName || 'Không xác định'}`,
         'user_deleted': `Đã xóa người dùng: ${log.details?.fullName || 'Không xác định'}`,
+        'user_password_reset': `Đã cấp lại mật khẩu: ${log.details?.email || 'Không xác định'}`,
         'user_role_changed': `Thay đổi vai trò: ${log.user?.fullName || 'Không xác định'}`,
         'permission_granted': `Cấp quyền cho: ${log.user?.fullName || 'Không xác định'}`,
         'permission_revoked': `Thu hồi quyền từ: ${log.user?.fullName || 'Không xác định'}`
@@ -821,6 +855,40 @@ export default {
       }
     }
 
+    async function handleResetPassword(user) {
+      if (!confirm(`Cấp lại mật khẩu cho ${user.fullName}? Mật khẩu hiện tại sẽ không còn sử dụng được.`)) return;
+
+      try {
+        const temporaryPassword = await usersStore.resetUserPassword(user.id);
+        passwordResetResult.value = {
+          fullName: user.fullName,
+          email: user.email,
+          temporaryPassword
+        };
+        success('Đã cấp lại mật khẩu. Hãy sao chép và gửi an toàn cho người dùng.');
+      } catch (err) {
+        error(err.message || 'Không thể cấp lại mật khẩu');
+      }
+    }
+
+    async function copyTemporaryPassword() {
+      if (!passwordResetResult.value) return;
+
+      try {
+        if (!navigator.clipboard?.writeText) {
+          throw new Error('Trình duyệt không hỗ trợ sao chép tự động');
+        }
+        await navigator.clipboard.writeText(passwordResetResult.value.temporaryPassword);
+        success('Đã sao chép mật khẩu tạm thời');
+      } catch (err) {
+        error(err.message || 'Không thể sao chép mật khẩu');
+      }
+    }
+
+    function closePasswordResetModal() {
+      passwordResetResult.value = null;
+    }
+
     function editUser(user) {
       selectedUserForPermissions.value = { ...user }; // Clone user object
       showPermissionsModal.value = true;
@@ -894,6 +962,7 @@ export default {
       currentPage,
       showAddUserModal,
       showPermissionsModal,
+      passwordResetResult,
       userToDelete,
       newUser,
       isLoading,
@@ -928,6 +997,9 @@ export default {
       formatAuditMessage,
       changePage,
       handleAddUser,
+      handleResetPassword,
+      copyTemporaryPassword,
+      closePasswordResetModal,
       editUser,
       saveUserPermissions,
       toggleUserStatus,
@@ -1310,6 +1382,7 @@ export default {
 
 .action-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1362,6 +1435,34 @@ export default {
   border-color: #c3cbe3;
   background: #e7eaf4;
   color: #414d78;
+}
+
+.btn-icon.action-reset {
+  border-color: #cbdcf1;
+  background: #eff6ff;
+  color: #315d91;
+}
+
+.btn-icon.action-reset:hover {
+  border-color: #a9c5e8;
+  background: #e0edff;
+  color: #244a78;
+}
+
+.temporary-password-value {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid #dbe5ed;
+  border-radius: 8px;
+  background: #f6f9fa;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.temporary-password-value code {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 1px;
 }
 
 .btn-icon.action-toggle {

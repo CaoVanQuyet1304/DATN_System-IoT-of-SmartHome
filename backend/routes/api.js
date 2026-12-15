@@ -48,7 +48,12 @@ const {
 const { getHealth, emergencyStop } = require("../controllers/healthController");
 const { testTelegram } = require("../controllers/telegramController");
 const {
+  getMyNotificationSettings,
+  updateMyNotificationSettings
+} = require("../controllers/notificationSettingsController");
+const {
   createUser,
+  resetUserPassword,
   deleteUser,
   getUsers,
   getUserDetail,
@@ -57,7 +62,8 @@ const {
   getMyDevicePermissions,
   grantDevicePermission,
   revokeDevicePermission,
-  getAuditLogs
+  getAuditLogs,
+  getAuditLogStats
 } = require("../controllers/userController");
 const { createDeviceSchema, updateDeviceSchema } = require("../validators/deviceSchemas");
 const uploadController = require("../controllers/uploadController");
@@ -128,16 +134,20 @@ router.post("/sensor-data", auth("admin"), createSensorData);
 // User Management (admin only)
 router.get("/users", auth("admin"), getUsers);
 router.post("/users", auth("admin"), createUser);
+router.post("/users/:id/reset-password", auth("admin"), resetUserPassword);
 router.delete("/users/:id", auth("admin"), deleteUser);
 router.get("/users/:id", auth("admin"), getUserDetail);
 router.put("/users/:id/status", auth("admin"), updateUserStatus);
 router.put("/users/:id/role", auth("admin"), updateUserRole);
 router.post("/permissions/grant", auth("admin"), grantDevicePermission);
 router.post("/permissions/revoke", auth("admin"), revokeDevicePermission);
+router.get("/audit-logs/stats", auth("admin"), getAuditLogStats);
 router.get("/audit-logs", auth("admin"), getAuditLogs);
 
 // Get current user's device permissions
 router.get("/users/me/permissions", getMyDevicePermissions);
+router.get("/users/me/notification-settings", getMyNotificationSettings);
+router.put("/users/me/notification-settings", updateMyNotificationSettings);
 
 // Upload ảnh (đại diện người dùng / hình ảnh thiết bị)
 router.post("/uploads/avatar", uploadAvatar, uploadErrorHandler, uploadController.saveAvatar);

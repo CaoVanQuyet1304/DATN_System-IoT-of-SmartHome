@@ -17,6 +17,17 @@ const state = reactive({
     limit: 50,
     total: 0,
     totalPages: 0
+  },
+  auditStats: {
+    totalEvents: 0,
+    eventsChange: 0,
+    securityEvents: 0,
+    securityChange: 0,
+    userActions: 0,
+    userActionsChange: 0,
+    alertsToday: 0,
+    alertsCritical: 0,
+    alertsWarning: 0
   }
 });
 
@@ -29,6 +40,7 @@ const onlineUsers = computed(() => state.users.filter(u => u.isActive)); // Gi�
 const userCount = computed(() => state.users.length);
 
 const allAuditLogs = computed(() => state.auditLogs);
+const auditStats = computed(() => state.auditStats);
 
 // Actions
 async function fetchUsers(page = 1, limit = 20) {
@@ -86,6 +98,26 @@ async function createUser(userData) {
     throw error;
   } finally {
     state.isLoading = false;
+  }
+}
+
+async function resetUserPassword(userId) {
+  try {
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    const response = await fetch(`/api/users/${userId}/reset-password`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || 'Cấp lại mật khẩu thất bại');
+    }
+
+    return data.data.temporaryPassword;
+  } catch (error) {
+    state.error = error.message;
+    throw error;
   }
 }
 
@@ -209,6 +241,28 @@ async function fetchAuditLogs(page = 1, limit = 50, filters = {}) {
     throw error;
   } finally {
     state.isLoading = false;
+  }
+}
+
+async function fetchAuditStats() {
+  try {
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    const response = await fetch('/api/audit-logs/stats', {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+
+    if (!response.ok) {
+      if (response.status === 401) throw new Error('Phiên đăng nhập hết hạn');
+      if (response.status === 403) throw new Error('Không có quyền xem thống kê');
+      throw new Error('Lỗi tải thống kê nhật ký');
+    }
+
+    const data = await response.json();
+    state.auditStats = data.data || state.auditStats;
+    return state.auditStats;
+  } catch (error) {
+    state.error = error.message;
+    throw error;
   }
 }
 
@@ -361,16 +415,19 @@ const usersStore = {
   onlineUsers,
   userCount,
   allAuditLogs,
+  auditStats,
   isLoading: computed(() => state.isLoading),
   error: computed(() => state.error),
   pagination: computed(() => state.pagination),
   auditPagination: computed(() => state.auditPagination),
   fetchUsers,
   createUser,
+  resetUserPassword,
   updateUserStatus,
   updateUserRole,
   deleteUser,
   fetchAuditLogs,
+  fetchAuditStats,
   fetchAllAuditLogs,
   fetchUserDetail,
   grantDevicePermission,

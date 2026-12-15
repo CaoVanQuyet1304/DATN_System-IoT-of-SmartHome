@@ -36,7 +36,7 @@
             <div class="stat-value">{{ totalEvents }}</div>
             <div class="stat-change" :class="eventsChange >= 0 ? 'positive' : 'negative'">
               <i :class="eventsChange >= 0 ? 'bi bi-arrow-up' : 'bi bi-arrow-down'"></i>
-              {{ Math.abs(eventsChange) }}% vs last hour
+              {{ Math.abs(eventsChange) }}% so với hôm qua
             </div>
           </div>
           <div class="stat-icon" style="background: rgba(0, 163, 173, 0.1); color: #00A3AD;">
@@ -50,7 +50,7 @@
             <div class="stat-value">{{ securityEvents }}</div>
             <div class="stat-change" :class="securityChange >= 0 ? 'negative' : 'positive'">
               <i :class="securityChange >= 0 ? 'bi bi-arrow-up' : 'bi bi-arrow-down'"></i>
-              {{ Math.abs(securityChange) }}% vs yesterday
+              {{ Math.abs(securityChange) }}% so với hôm qua
             </div>
           </div>
           <div class="stat-icon" style="background: rgba(239, 68, 68, 0.1); color: #EF4444;">
@@ -62,9 +62,9 @@
           <div class="stat-content">
             <div class="stat-label">HÀNH ĐỘNG NGƯỜI DÙNG</div>
             <div class="stat-value">{{ userActions }}</div>
-            <div class="stat-change positive">
-              <i class="bi bi-arrow-up"></i>
-              {{ userActionsChange }}% vs last week
+            <div class="stat-change" :class="userActionsChange >= 0 ? 'positive' : 'negative'">
+              <i :class="userActionsChange >= 0 ? 'bi bi-arrow-up' : 'bi bi-arrow-down'"></i>
+              {{ Math.abs(userActionsChange) }}% so với hôm qua
             </div>
           </div>
           <div class="stat-icon" style="background: rgba(16, 185, 129, 0.1); color: #10B981;">
@@ -106,6 +106,7 @@
             <option value="user_activated">Kích hoạt người dùng</option>
             <option value="user_deactivated">Vô hiệu hóa người dùng</option>
             <option value="user_role_changed">Thay đổi vai trò</option>
+            <option value="user_password_reset">Cấp lại mật khẩu</option>
             <option value="permission_granted">Cấp quyền</option>
             <option value="permission_revoked">Thu hồi quyền</option>
             <option value="device_created">Tạo thiết bị</option>
@@ -368,29 +369,16 @@ export default {
     // Stats computed from real data
     const auditPagination = computed(() => usersStore.auditPagination.value);
     const totalLogCount = computed(() => auditPagination.value.total || 0);
-    const totalEvents = totalLogCount;
-    const eventsChange = ref(0); // Will be calculated from API if available
-    const securityEvents = computed(() => 
-      usersStore.allAuditLogs.value.filter(l => 
-        l.severity === 'critical' || l.action?.includes('security') || l.action?.includes('login')
-      ).length
-    );
-    const securityChange = ref(0);
-    const userActions = computed(() => 
-      usersStore.allAuditLogs.value.filter(l => l.action !== 'login' && l.action !== 'logout').length
-    );
-    const userActionsChange = ref(0);
-    const alertsToday = computed(() => {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      return usersStore.allAuditLogs.value.filter(l => new Date(l.createdAt) >= today).length;
-    });
-    const criticalAlerts = computed(() => 
-      usersStore.allAuditLogs.value.filter(l => l.severity === 'critical').length
-    );
-    const warningAlerts = computed(() => 
-      usersStore.allAuditLogs.value.filter(l => l.severity === 'warning').length
-    );
+    const auditStats = computed(() => usersStore.auditStats.value);
+    const totalEvents = computed(() => auditStats.value.totalEvents || 0);
+    const eventsChange = computed(() => auditStats.value.eventsChange || 0);
+    const securityEvents = computed(() => auditStats.value.securityEvents || 0);
+    const securityChange = computed(() => auditStats.value.securityChange || 0);
+    const userActions = computed(() => auditStats.value.userActions || 0);
+    const userActionsChange = computed(() => auditStats.value.userActionsChange || 0);
+    const alertsToday = computed(() => auditStats.value.alertsToday || 0);
+    const criticalAlerts = computed(() => auditStats.value.alertsCritical || 0);
+    const warningAlerts = computed(() => auditStats.value.alertsWarning || 0);
 
     // Computed
     const logs = computed(() => usersStore.allAuditLogs.value);
@@ -469,6 +457,7 @@ export default {
         'user_activated': 'KÍCH HOẠT NGƯỜI DÙNG',
         'user_deactivated': 'VÔ HIỆU HÓA NGƯỜI DÙNG',
         'user_role_changed': 'THAY ĐỔI VAI TRÒ',
+        'user_password_reset': 'CẤP LẠI MẬT KHẨU',
         'permission_granted': 'CẤP QUYỀN',
         'permission_revoked': 'THU HỒI QUYỀN',
         'device_created': 'TẠO THIẾT BỊ',
@@ -517,6 +506,7 @@ export default {
         'user_activated': 'action-success',
         'user_deactivated': 'action-warning',
         'user_role_changed': 'action-info',
+        'user_password_reset': 'action-warning',
         'permission_granted': 'action-success',
         'permission_revoked': 'action-warning',
         'device_created': 'action-create',
@@ -548,6 +538,7 @@ export default {
         'user_activated': 'severity-success',
         'user_deactivated': 'severity-warning',
         'user_role_changed': 'severity-info',
+        'user_password_reset': 'severity-warning',
         'permission_granted': 'severity-success',
         'permission_revoked': 'severity-warning',
         'device_created': 'severity-info',
@@ -579,6 +570,7 @@ export default {
         'user_activated': 'THÀNH CÔNG',
         'user_deactivated': 'CẢNH BÁO',
         'user_role_changed': 'THÔNG TIN',
+        'user_password_reset': 'CẢNH BÁO',
         'permission_granted': 'THÀNH CÔNG',
         'permission_revoked': 'CẢNH BÁO',
         'device_created': 'THÔNG TIN',
@@ -614,7 +606,10 @@ export default {
     }
 
     async function loadAuditPage(page = currentPage.value) {
-      await usersStore.fetchAuditLogs(page, itemsPerPage.value, getAuditFilters());
+      await Promise.all([
+        usersStore.fetchAuditLogs(page, itemsPerPage.value, getAuditFilters()),
+        usersStore.fetchAuditStats().catch(() => {})
+      ]);
       currentPage.value = usersStore.auditPagination.value.page || page;
     }
 

@@ -1,9 +1,9 @@
-const { User, UserDevicePermission, Device, AuditLog } = require("../models");
+const { User, UserDevicePermission, Device, AuditLog, Alert } = require("../models");
 const asyncHandler = require("../utils/asyncHandler");
 const { Op } = require("sequelize");
 const { ErrorTypes } = require("../utils/appError");
-const bcrypt = require("bcryptjs");
 const { refreshUserAccess } = require("../services/socketService");
+const { randomBytes } = require("crypto");
 
 async function refreshConnectedUser(userId) {
   try {
@@ -35,10 +35,9 @@ const createUser = asyncHandler(async (req, res) => {
     return res.status(409).json({ success: false, message: "Email đã tồn tại" });
   }
 
-  const hashed = await bcrypt.hash(password, 10);
-  const user   = await User.create({
+  const user = await User.create({
     email,
-    password: hashed,
+    password,
     fullName,
     role,
     isActive: true
@@ -48,6 +47,38 @@ const createUser = asyncHandler(async (req, res) => {
     success: true,
     message: "Tạo người dùng thành công",
     data: { id: user.id, email: user.email, fullName: user.fullName, role: user.role }
+  });
+});
+
+/**
+ * Cấp lại mật khẩu tạm thời cho người dùng (admin only)
+ * POST /api/users/:id/reset-password
+ */
+const resetUserPassword = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const user = await User.findByPk(id);
+  if (!user) throw ErrorTypes.NotFound("Người dùng");
+
+  const temporaryPassword = randomBytes(18).toString("hex");
+  await user.update({ password: temporaryPassword });
+
+  try {
+    await AuditLog.create({
+      userId: req.user.id,
+      action: "user_password_reset",
+      resourceType: "user",
+      resourceId: String(id),
+      details: { targetUserId: Number(id), email: user.email },
+      ipAddress: req.ip
+    });
+  } catch (error) {
+    console.error("[AuditLog] Error creating user_password_reset log:", error.message);
+  }
+
+  res.json({
+    success: true,
+    message: "Đã cấp lại mật khẩu tạm thời",
+    data: { temporaryPassword }
   });
 });
 
@@ -409,8 +440,97 @@ const getAuditLogs = asyncHandler(async (req, res) => {
   });
 });
 
+// Các hành động được coi là sự kiện bảo mật trong nhật ký kiểm tra
+const SECURITY_ACTIONS = [
+  "login",
+  "logout",
+  "password_changed",
+  "permission_granted",
+  "permission_revoked",
+  "user_role_changed",
+  "user_deactivated"
+];
+// Hành động xác thực (không tính là hành động tác động hệ thống)
+const AUTH_ACTIONS = ["login", "logout"];
+
+function percentChange(current, previous) {
+  if (previous === 0) {
+    return current === 0 ? 0 : 100;
+  }
+  return Math.round(((current - previous) / previous) * 1000) / 10;
+}
+
+/**
+ * Thống kê nhật ký kiểm tra (admin only)
+ * GET /api/audit-logs/stats
+ * Đếm trực tiếp trên toàn bộ DB (không phụ thuộc trang hiện tại),
+ * so sánh hôm nay với hôm qua; "Cảnh báo hôm nay" lấy từ bảng alerts.
+ */
+const getAuditLogStats = asyncHandler(async (req, res) => {
+  if (req.user.role !== "admin") {
+    throw ErrorTypes.Forbidden();
+  }
+
+  const now = new Date();
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  const tomorrowStart = new Date(todayStart);
+  tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+  const yesterdayStart = new Date(todayStart);
+  yesterdayStart.setDate(yesterdayStart.getDate() - 1);
+
+  const countAudits = (from, to, extraWhere = {}) =>
+    AuditLog.count({
+      where: { ...extraWhere, createdAt: { [Op.gte]: from, [Op.lt]: to } }
+    });
+
+  const [
+    totalEvents,
+    todayCount,
+    yesterdayCount,
+    securityToday,
+    securityYesterday,
+    userActionsToday,
+    userActionsYesterday,
+    alertsToday,
+    alertsCritical,
+    alertsWarning
+  ] = await Promise.all([
+    AuditLog.count(),
+    countAudits(todayStart, tomorrowStart),
+    countAudits(yesterdayStart, todayStart),
+    countAudits(todayStart, tomorrowStart, { action: { [Op.in]: SECURITY_ACTIONS } }),
+    countAudits(yesterdayStart, todayStart, { action: { [Op.in]: SECURITY_ACTIONS } }),
+    countAudits(todayStart, tomorrowStart, { action: { [Op.notIn]: AUTH_ACTIONS } }),
+    countAudits(yesterdayStart, todayStart, { action: { [Op.notIn]: AUTH_ACTIONS } }),
+    Alert.count({ where: { triggeredAt: { [Op.gte]: todayStart, [Op.lt]: tomorrowStart } } }),
+    Alert.count({
+      where: { triggeredAt: { [Op.gte]: todayStart, [Op.lt]: tomorrowStart }, severity: "critical" }
+    }),
+    Alert.count({
+      where: { triggeredAt: { [Op.gte]: todayStart, [Op.lt]: tomorrowStart }, severity: "warning" }
+    })
+  ]);
+
+  res.json({
+    success: true,
+    data: {
+      totalEvents,
+      eventsChange: percentChange(todayCount, yesterdayCount),
+      securityEvents: securityToday,
+      securityChange: percentChange(securityToday, securityYesterday),
+      userActions: userActionsToday,
+      userActionsChange: percentChange(userActionsToday, userActionsYesterday),
+      alertsToday,
+      alertsCritical,
+      alertsWarning
+    }
+  });
+});
+
 module.exports = {
   createUser,
+  resetUserPassword,
   deleteUser,
   getUsers,
   getUserDetail,
@@ -419,5 +539,6 @@ module.exports = {
   updateUserRole,
   grantDevicePermission,
   revokeDevicePermission,
-  getAuditLogs
+  getAuditLogs,
+  getAuditLogStats
 };
