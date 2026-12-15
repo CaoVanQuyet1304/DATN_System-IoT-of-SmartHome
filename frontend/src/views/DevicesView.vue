@@ -495,6 +495,7 @@ export default {
     }
     
     function editDevice(device) {
+      if (!isAdmin.value) return;
       viewingDevice.value = null;
       editingDevice.value = { ...device };
       showAddModal.value = false;
@@ -767,6 +768,10 @@ export default {
 
     // Lifecycle
     onMounted(async () => {
+      // Bộ lọc được lưu ở store nên tồn tại xuyên trang; khi quay lại trang phải xóa
+      // bộ lọc cũ để giao diện (ô tìm kiếm trống, các select mặc định) khớp với kết quả.
+      devicesStore.setFilters({ search: '', status: 'all', type: 'all', groupId: 'all' });
+      currentPage.value = 1;
       await refreshData();
       socketStore.on('device:status', handleDeviceStatus);
 

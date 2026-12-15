@@ -253,13 +253,13 @@
       <div class="modal-footer">
         <button class="btn btn-secondary" @click="$emit('close')">Đóng</button>
         <button
-          v-if="showManagementLink"
+          v-if="canEdit && showManagementLink"
           class="btn btn-primary"
           @click="$emit('manage', device)"
         >
           <i class="bi bi-pencil"></i> Chỉnh sửa thiết bị
         </button>
-        <button v-else class="btn btn-primary" @click="$emit('edit', device)">
+        <button v-else-if="canEdit" class="btn btn-primary" @click="$emit('edit', device)">
           <i class="bi bi-pencil"></i> Chỉnh sửa
         </button>
       </div>
@@ -270,6 +270,7 @@
 <script>
 import { computed, ref, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import authStore from '../../stores/auth.js';
 
 export default {
   name: 'DeviceDetailModal',
@@ -280,6 +281,7 @@ export default {
   emits: ['close', 'edit', 'manage'],
   setup(props, { emit }) {
     const router = useRouter();
+    const canEdit = computed(() => authStore.isAdmin.value);
     const activeTab = ref('info');
     const chartCanvas = ref(null);
     const sensorHistory = ref([]);
@@ -385,6 +387,7 @@ export default {
     }, { immediate: true });
 
     return { 
+      canEdit,
       activeTab,
       chartCanvas,
       deviceTypeLabel,
