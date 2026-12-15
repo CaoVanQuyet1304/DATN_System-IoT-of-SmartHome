@@ -8,22 +8,16 @@ function isTelegramConfigured() {
   return Boolean(env.telegram.botToken && env.telegram.chatId);
 }
 
-function getBot() {
-  if (!isTelegramConfigured()) {
-    return null;
-  }
-
-  if (!bot) {
-    bot = new Telegraf(env.telegram.botToken);
-  }
-
+function getBot(botToken = env.telegram.botToken) {
+  if (!botToken) return null;
+  if (botToken !== env.telegram.botToken) return new Telegraf(botToken);
+  if (!bot) bot = new Telegraf(botToken);
   return bot;
 }
 
-async function sendAlertNotification(alertPayload) {
-  const telegramBot = getBot();
-
-  if (!telegramBot) {
+async function sendAlertNotification(alertPayload, destination = env.telegram) {
+  const telegramBot = getBot(destination.botToken);
+  if (!telegramBot || !destination.chatId) {
     return false;
   }
 
@@ -31,11 +25,11 @@ async function sendAlertNotification(alertPayload) {
     const message = formatAlertNotification(alertPayload);
 
     if (env.telegram.alertImageUrl) {
-      await telegramBot.telegram.sendPhoto(env.telegram.chatId, env.telegram.alertImageUrl, {
+      await telegramBot.telegram.sendPhoto(destination.chatId, env.telegram.alertImageUrl, {
         caption: message
       });
     } else {
-      await telegramBot.telegram.sendMessage(env.telegram.chatId, message);
+      await telegramBot.telegram.sendMessage(destination.chatId, message);
     }
 
     console.log("[Telegram] Đã gửi thông báo cảnh báo");

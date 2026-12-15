@@ -1,21 +1,46 @@
 const { sendAlertNotification } = require("../services/telegramService");
-const { Device } = require("../models");
+const { Device, NotificationSetting, UserDevicePermission } = require("../models");
+const { Op } = require("sequelize");
 
 async function testTelegram(req, res) {
   try {
-    // Lấy deviceId từ request body (nếu có)
     const { deviceId, sensorType = "temperature" } = req.body || {};
-
-    let deviceInfo = null;
-
-    // Nếu có deviceId, lấy thông tin thiết bị từ database
-    if (deviceId) {
-      deviceInfo = await Device.findByPk(deviceId);
+    const userSettings = await NotificationSetting.findOne({
+      where: { userId: req.user.id }
+    });
+    if (!userSettings?.telegramEnabled || !userSettings.telegramToken || !userSettings.telegramChatId) {
+      return res.status(400).json({
+        success: false,
+        message: "Hãy bật Telegram và nhập Bot Token cùng Chat ID trong cài đặt thông báo cá nhân"
+      });
     }
 
-    // Nếu không có deviceId hoặc không tìm thấy, lấy thiết bị đầu tiên
-    if (!deviceInfo) {
+    let deviceInfo = null;
+    if (deviceId) {
+      if (req.user.role !== "admin") {
+        const permission = await UserDevicePermission.findOne({
+          where: { userId: req.user.id, deviceId },
+          attributes: ["id"]
+        });
+        if (!permission) {
+          return res.status(403).json({
+            success: false,
+            message: "Bạn không có quyền xem thiết bị này"
+          });
+        }
+      }
+      deviceInfo = await Device.findByPk(deviceId);
+    } else if (req.user.role === "admin") {
       deviceInfo = await Device.findOne();
+    } else {
+      const permissions = await UserDevicePermission.findAll({
+        where: { userId: req.user.id },
+        attributes: ["deviceId"]
+      });
+      const deviceIds = [...new Set(permissions.map(({ deviceId: id }) => id))];
+      if (deviceIds.length) {
+        deviceInfo = await Device.findOne({ where: { id: { [Op.in]: deviceIds } } });
+      }
     }
 
     // Nếu vẫn không có thiết bị, báo lỗi
@@ -63,6 +88,9 @@ async function testTelegram(req, res) {
       message: "Kiểm tra khả năng gửi thông báo Telegram.",
       triggeredAt: new Date(),
       isTest: true
+    }, {
+      botToken: userSettings.telegramToken,
+      chatId: userSettings.telegramChatId
     });
 
     if (result) {
@@ -78,7 +106,7 @@ async function testTelegram(req, res) {
     } else {
       res.json({
         success: false,
-        message: "Không thể gửi tin nhắn test Telegram. Kiểm tra cấu hình TELEGRAM_BOT_TOKEN và TELEGRAM_CHAT_ID trong file .env"
+        message: "Không thể gửi tin nhắn test. Kiểm tra Bot Token và Chat ID trong cài đặt tài khoản"
       });
     }
   } catch (error) {

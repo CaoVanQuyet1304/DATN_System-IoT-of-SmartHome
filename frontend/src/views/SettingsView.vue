@@ -1108,7 +1108,7 @@ export default {
       emailEnabled: false,
       emailAddress: '',
       emailFrequency: 'immediate',
-      telegramEnabled: true,
+      telegramEnabled: false,
       telegramToken: '',
       telegramChatId: '',
       quietHoursEnabled: false,
@@ -1404,23 +1404,13 @@ export default {
       setProfileForm(currentUser.value);
       await loadProfile();
 
-      const savedNotifications = localStorage.getItem('notificationSettings');
-      if (savedNotifications) {
-        try {
-          Object.assign(notificationForm.value, JSON.parse(savedNotifications));
-        } catch (e) { console.log('Invalid notification settings'); }
-      }
-
       try {
-        const response = await get('/settings');
+        const response = await get('/users/me/notification-settings');
         if (response.success && response.data) {
-          const data = response.data;
-          if (data.telegramEnabled !== undefined) {
-            notificationForm.value.telegramEnabled = data.telegramEnabled;
-          }
+          Object.assign(notificationForm.value, response.data);
         }
       } catch (err) {
-        error(`Không tải được cài đặt cảnh báo: ${err.message}`);
+        error(`Không tải được cài đặt thông báo cá nhân: ${err.message}`);
       }
 
       await loadDevices();
@@ -1526,16 +1516,12 @@ export default {
     async function saveNotifications() {
       saving.value = true;
       try {
-        // Lưu vào localStorage
-        localStorage.setItem('notificationSettings', JSON.stringify(notificationForm.value));
-        
-        // Gửi telegramEnabled lên backend nếu có
-        const payload = {
-          telegramEnabled: notificationForm.value.telegramEnabled ?? true
-        };
-        await put('/settings', payload);
-        
-        success('Đã lưu cài đặt thông báo');
+        const response = await put('/users/me/notification-settings', notificationForm.value);
+        if (!response.success || !response.data) {
+          throw new Error(response.message || 'Lưu cài đặt thông báo thất bại');
+        }
+        Object.assign(notificationForm.value, response.data);
+        success(response.message || 'Đã lưu cài đặt thông báo cho tài khoản');
       } catch (err) {
         error('Lỗi lưu cài đặt thông báo: ' + err.message);
       } finally {
@@ -1603,9 +1589,12 @@ export default {
         if (summaryResponse?.success && Array.isArray(summaryResponse.data)) {
           for (const stat of summaryResponse.data) {
             const sensor = sensorConfigs.value.find((item) => item.type === stat.dataType);
-            if (sensor) {
+            // Chỉ coi là cảm biến cấu hình được khi dữ liệu có kèm đơn vị.
+            // Các bản ghi thiếu đơn vị (ví dụ 'smoke' của ENV-01) không thể đặt
+            // ngưỡng và sẽ khiến nút lưu bị vô hiệu vĩnh viễn.
+            if (sensor && stat.unit) {
               sensor.available = true;
-              if (stat.unit) sensor.unit = stat.unit;
+              sensor.unit = stat.unit;
             }
           }
         }

@@ -199,7 +199,7 @@ notification_settings, rules, schedules, sensor_data, settings,
 user_device_permissions, users
 ```
 
-> Ghi chú: Backend có gọi `sequelize.sync()` khi khởi động, nhưng **sync chỉ tạo các bảng có model Sequelize**. Chạy `schema.sql` trước là cách đầy đủ nhất (bao gồm cả bảng `alert_thresholds`, `control_methods`, `command_templates`, `notification_settings` và trigger).
+> Ghi chú: Backend có gọi `sequelize.sync()` khi khởi động, nhưng **sync chỉ tạo các bảng có model Sequelize**. Chạy `schema.sql` trước là cách đầy đủ nhất (bao gồm cả bảng `alert_thresholds`, `command_templates`, `notification_settings` và trigger). Bảng `control_methods` được đồng bộ bởi model Sequelize khi backend khởi động.
 
 ---
 
@@ -386,7 +386,7 @@ Sau khi đăng nhập, các khu vực chính:
 | **Schedules** | Tự động hóa theo lịch: chạy lệnh theo biểu thức cron. |
 | **Device Groups** | Nhóm thiết bị theo khu vực, cấp quyền theo nhóm. |
 | **Users (admin)** | Quản lý người dùng, vai trò, cấp/thu hồi quyền thiết bị, audit log. |
-| **Settings** | Cấu hình ngưỡng cảnh báo, thông báo Telegram/Email. |
+| **Settings** | Mọi tài khoản có thể lưu tùy chọn thông báo riêng; quản trị viên cấu hình ngưỡng cảnh báo và hệ thống. |
 
 **Luồng điều khiển thiết bị điển hình:**
 
@@ -424,6 +424,8 @@ Authorization: Bearer <JWT>
 Các ngưỡng phải tăng dần: giá trị dưới 36°C bình thường, từ 36°C đến hết 40°C cảnh báo, trên 40°C nguy hiểm. Ngưỡng được lưu trong `alert_thresholds` và áp dụng trực tiếp khi backend xử lý telemetry. `GET /api/devices/:id/thresholds` đọc lại cấu hình. `logicEngine: "and"` yêu cầu mọi cảm biến có mặt trong cùng bản tin telemetry đều vượt ngưỡng.
 
 Cấu hình hệ thống được đọc/lưu qua `GET/PUT /api/settings/system`; dữ liệu nằm trong `settings`. Thay đổi MQTT, cổng ứng dụng, thời gian lưu và heartbeat áp dụng sau khi khởi động lại backend. Mật khẩu MQTT không được trả về API. `POST /api/settings/cleanup` chạy dọn dữ liệu theo chính sách lưu trữ; dịch vụ tạo file backup chưa được triển khai.
+
+Tùy chọn thông báo được lưu riêng theo tài khoản trong `notification_settings`, qua `GET/PUT /api/users/me/notification-settings`. User thường chỉ xem thiết bị được cấp quyền; quyền sửa thông tin thiết bị và ngưỡng cảnh báo vẫn dành cho admin. Nút kiểm tra Telegram dùng Bot Token và Chat ID của tài khoản đang đăng nhập. Với cơ sở dữ liệu đã tạo trước đó, chạy `database/update_notification_settings_quiet_days.sql` để hỗ trợ chọn đủ bảy ngày yên tĩnh.
 
 ---
 

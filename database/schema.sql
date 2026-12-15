@@ -377,7 +377,7 @@ CREATE TABLE IF NOT EXISTS notification_settings (
   quiet_hours_enabled TINYINT(1) NOT NULL DEFAULT 0,
   quiet_hours_start TIME DEFAULT '22:00:00',
   quiet_hours_end TIME DEFAULT '07:00:00',
-  quiet_days VARCHAR(20) DEFAULT 'mon,tue,wed,thu,fri',
+  quiet_days VARCHAR(100) DEFAULT 'mon,tue,wed,thu,fri',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_notif_settings_user
